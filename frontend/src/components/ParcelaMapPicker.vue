@@ -40,6 +40,7 @@ import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
 import markerIcon from 'leaflet/dist/images/marker-icon.png'
 import markerShadow from 'leaflet/dist/images/marker-shadow.png'
 import { areaHectareas, centro, formatoHa } from '@/utils/geo'
+import { agregarFondo, areaParcela, lineaBorde, COLOR_BORDE } from '@/utils/capasMapa'
 
 // El icono por defecto de Leaflet no carga bien con bundlers tipo Vite,
 // hay que reasignarlo manualmente a las imagenes importadas.
@@ -88,12 +89,12 @@ function dibujarBorde () {
   if (!puntos.value.length) return
   capaBorde = L.featureGroup().addTo(map)
   if (puntos.value.length >= 3) {
-    L.polygon(puntos.value, { color: '#8b4513', weight: 3, fillColor: '#e0a84a', fillOpacity: 0.3 }).addTo(capaBorde)
+    areaParcela(puntos.value).addTo(capaBorde)
   } else {
-    L.polyline(puntos.value, { color: '#8b4513', weight: 3, dashArray: '4 4' }).addTo(capaBorde)
+    lineaBorde(puntos.value).addTo(capaBorde)
   }
   // Cada esquina marcada se ve como un puntito, para saber donde se hizo clic
-  puntos.value.forEach(p => L.circleMarker(p, { radius: 4, weight: 2, color: '#8b4513', fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(capaBorde))
+  puntos.value.forEach(p => L.circleMarker(p, { radius: 5, weight: 2, color: '#3e2723', fillColor: COLOR_BORDE, fillOpacity: 1, interactive: false }).addTo(capaBorde))
 }
 
 function avisarBorde () {
@@ -123,10 +124,9 @@ onMounted(() => {
 
   map = L.map(mapEl.value).setView([coords.lat, coords.lng], 13)
 
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19
-  }).addTo(map)
+  // Foto satelital por defecto (se ve el cafetal para dibujar su borde),
+  // con boton para cambiar al mapa de calles
+  agregarFondo(map)
 
   if (parseCoords(props.modelValue)) {
     marker = L.marker([coords.lat, coords.lng]).addTo(map)

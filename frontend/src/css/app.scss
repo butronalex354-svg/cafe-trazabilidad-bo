@@ -273,3 +273,20 @@ html, body, #q-app, .q-layout {
 .q-layout.con-barra-celular .pagina-tema {
   background: transparent;
 }
+
+// Boton "Ver mapa / Ver satélite" de los mapas de parcelas (lo crea Leaflet
+// fuera del componente, por eso va aqui y no en el <style scoped>).
+.leaflet-control.mapa-boton-vista {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(42, 31, 24, 0.85);
+  color: #fbe6c4;
+  font: 600 12px/1.2 'Roboto', sans-serif;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  transition: background .15s ease;
+}
+.leaflet-control.mapa-boton-vista:hover {
+  background: rgba(42, 31, 24, 0.95);
+}

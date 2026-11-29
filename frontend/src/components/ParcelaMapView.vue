@@ -18,6 +18,7 @@ import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
 import markerIcon from 'leaflet/dist/images/marker-icon.png'
 import markerShadow from 'leaflet/dist/images/marker-shadow.png'
 import { bordeValido, areaHectareas, centro, formatoHa } from '@/utils/geo'
+import { agregarFondo, areaParcela, areaAproximada } from '@/utils/capasMapa'
 
 delete L.Icon.Default.prototype._getIconUrl
 L.Icon.Default.mergeOptions({
@@ -69,10 +70,8 @@ onMounted(() => {
   // dispara nada al hacer clic (esa interacción es solo del selector de edición).
   map = L.map(mapEl.value, { scrollWheelZoom: false }).setView([coords.value.lat, coords.value.lng], 15)
 
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19
-  }).addTo(map)
+  // Foto satelital por defecto, con boton para cambiar al mapa de calles
+  agregarFondo(map)
 
   L.marker([coords.value.lat, coords.value.lng])
     .addTo(map)
@@ -83,10 +82,10 @@ onMounted(() => {
   // (linea punteada), para que se entienda el tamaño real del terreno.
   let zona = null
   if (tieneBorde.value) {
-    zona = L.polygon(props.poligono, { color: '#8b4513', weight: 3, fillColor: '#e0a84a', fillOpacity: 0.3 })
+    zona = areaParcela(props.poligono)
   } else if (hectareasRegistradas.value) {
     const radio = Math.sqrt(hectareasRegistradas.value * 10000 / Math.PI)
-    zona = L.circle([coords.value.lat, coords.value.lng], { radius: radio, color: '#8b4513', weight: 2, dashArray: '6 6', fillColor: '#e0a84a', fillOpacity: 0.15 })
+    zona = areaAproximada([coords.value.lat, coords.value.lng], radio)
   }
   if (zona) {
     zona.addTo(map).bindTooltip(leyenda.value, { sticky: true })
@@ -177,8 +176,10 @@ onBeforeUnmount(() => {
   display: inline-block;
   width: 18px;
   height: 10px;
-  background: rgba(224, 168, 74, 0.35);
-  border: 2px solid #8b4513;
+  /* igual que el borde del mapa: dorado con contorno oscuro */
+  background: rgba(255, 213, 79, 0.35);
+  border: 2px solid #ffd54f;
+  box-shadow: 0 0 0 1px #3e2723;
   border-radius: 2px;
 }
 .muestra--aprox {
