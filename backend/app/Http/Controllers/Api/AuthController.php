@@ -171,6 +171,9 @@ class AuthController extends Controller
                 'telefono' => $user->telefono,
                 'entidad_verificadora' => $user->entidad_verificadora,
                 'acreditacion' => $user->acreditacion,
+                // contraseña temporal puesta por el administrador: el frontend
+                // lo manda directo a crear la suya
+                'debe_cambiar_password' => (bool) $user->debe_cambiar_password,
             ],
         ]);
     }
@@ -310,9 +313,12 @@ class AuthController extends Controller
     public function cambiarPassword(Request $request)
     {
         $usuario = $request->user();
+        // Con contraseña temporal (puesta por el Administrador) no se vuelve a
+        // pedir la actual: la persona acaba de entrar con ella.
+        $temporal = (bool) $usuario->debe_cambiar_password;
 
         $validator = Validator::make($request->all(), [
-            'password_actual' => 'required|string',
+            'password_actual' => $temporal ? 'nullable|string' : 'required|string',
             'password_nueva' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
         ]);
 
@@ -325,12 +331,23 @@ class AuthController extends Controller
 
         // Si la cuenta se creo solo con Google (sin password propia), no
         // hay nada que comparar -- se le permite definir una por primera vez.
-        if ($usuario->password && ! Hash::check($request->password_actual, $usuario->password)) {
+        if (! $temporal && $usuario->password && ! Hash::check($request->password_actual, $usuario->password)) {
             return response()->json(['message' => 'La contraseña actual no es correcta.'], 422);
         }
 
-        $usuario->update(['password' => $request->password_nueva]);
+        // La nueva tiene que ser distinta (sobre todo de la temporal, que el
+        // administrador conoce).
+        if ($usuario->password && Hash::check($request->password_nueva, $usuario->password)) {
+            return response()->json(['message' => $temporal
+                ? 'Crea una contraseña distinta a la temporal.'
+                : 'La contraseña nueva tiene que ser distinta de la actual.'], 422);
+        }
 
-        return response()->json(['message' => 'Contraseña actualizada correctamente.']);
+        $usuario->update(['password' => $request->password_nueva, 'debe_cambiar_password' => false]);
+
+        return response()->json([
+            'message' => 'Contraseña actualizada correctamente.',
+            'user' => $usuario->fresh(),
+        ]);
     }
 }

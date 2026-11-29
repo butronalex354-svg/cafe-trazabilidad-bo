@@ -150,7 +150,7 @@
                 <q-list dense style="min-width: 200px">
                   <q-item clickable v-close-popup @click="abrirDialogoPassword(u)">
                     <q-item-section avatar><q-icon name="key" color="brown-8" /></q-item-section>
-                    <q-item-section>Contraseña nueva</q-item-section>
+                    <q-item-section>Contraseña temporal</q-item-section>
                   </q-item>
                   <q-item v-if="u.estado === 'aprobado'" clickable v-close-popup @click="desactivar(u)">
                     <q-item-section avatar><q-icon name="block" color="negative" /></q-item-section>
@@ -182,6 +182,9 @@
         <q-card-section>
           <div class="text-h6 text-brown-9">Crear cuenta</div>
           <div class="text-caption text-grey-7">Para Verificador o Administrador (el Productor se registra solo)</div>
+          <div class="text-caption text-brown-7 q-mt-xs">
+            La contraseña que pongas es <b>temporal</b>: en su primer ingreso la persona tendrá que crear la suya.
+          </div>
         </q-card-section>
         <q-card-section class="q-gutter-md">
           <q-input v-model="nuevoUsuario.nombre" label="Nombre completo" outlined dense bg-color="white" />
@@ -227,19 +230,20 @@
     <q-dialog v-model="dialogoPassword">
       <q-card class="caja-tema" style="min-width: 320px; max-width: 420px; width: 100%">
         <q-card-section>
-          <div class="text-h6 text-brown-9">Restablecer contraseña</div>
+          <div class="text-h6 text-brown-9">Contraseña temporal</div>
           <div class="text-caption text-grey-7">
             {{ usuarioPassword?.nombre }} · {{ usuarioPassword?.email }}
           </div>
         </q-card-section>
         <q-card-section class="q-gutter-md">
           <div class="text-body2 text-grey-8">
-            La contraseña anterior no se puede ver (se guarda cifrada); aquí le pones una nueva.
-            Anótala y pásasela a la persona: si tenía la sesión abierta, tendrá que volver a ingresar.
+            La contraseña anterior no se puede ver (se guarda cifrada). Aquí le pones una
+            <b>temporal</b>: le sirve para entrar una sola vez y el sistema le pedirá crear la suya,
+            así tú nunca conoces su contraseña definitiva. Si tenía la sesión abierta, se le cierra.
           </div>
           <q-input
             v-model="passwordNueva"
-            label="Contraseña nueva"
+            label="Contraseña temporal para la persona"
             :type="verPasswordNueva ? 'text' : 'password'"
             autocomplete="new-password"
             outlined
@@ -257,10 +261,33 @@
               />
             </template>
           </q-input>
+          <!-- Confirmacion: si alguien encuentra la sesion del administrador
+               abierta, no puede cambiar contraseñas sin saber la suya -->
+          <q-input
+            v-model="passwordAdmin"
+            label="Tu contraseña de administrador (para confirmar)"
+            :type="verPasswordAdmin ? 'text' : 'password'"
+            autocomplete="off"
+            outlined
+            dense
+            bg-color="white"
+            @keyup.enter="restablecerPassword"
+          >
+            <template v-slot:prepend>
+              <q-icon name="admin_panel_settings" color="brown-6" />
+            </template>
+            <template v-slot:append>
+              <q-icon
+                :name="verPasswordAdmin ? 'visibility' : 'visibility_off'"
+                class="cursor-pointer"
+                @click="verPasswordAdmin = !verPasswordAdmin"
+              />
+            </template>
+          </q-input>
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Cancelar" color="grey-8" no-caps v-close-popup />
-          <q-btn unelevated label="Guardar" color="brown-8" no-caps :loading="guardandoPassword" @click="restablecerPassword" />
+          <q-btn unelevated label="Asignar contraseña temporal" color="brown-8" no-caps :loading="guardandoPassword" @click="restablecerPassword" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -284,12 +311,16 @@ const dialogoPassword = ref(false)
 const usuarioPassword = ref(null)
 const passwordNueva = ref('')
 const verPasswordNueva = ref(false)
+const passwordAdmin = ref('')
+const verPasswordAdmin = ref(false)
 const guardandoPassword = ref(false)
 
 function abrirDialogoPassword (u) {
   usuarioPassword.value = u
   passwordNueva.value = ''
   verPasswordNueva.value = false
+  passwordAdmin.value = ''
+  verPasswordAdmin.value = false
   dialogoPassword.value = true
 }
 
@@ -298,10 +329,14 @@ async function restablecerPassword () {
     $q.notify({ type: 'negative', message: MENSAJE_PASSWORD + '.' })
     return
   }
+  if (!passwordAdmin.value) {
+    $q.notify({ type: 'negative', message: 'Escribe tu contraseña de administrador para confirmar.' })
+    return
+  }
   guardandoPassword.value = true
   try {
-    await admin.restablecerPassword(usuarioPassword.value.id, passwordNueva.value)
-    $q.notify({ type: 'positive', message: `Listo: ${usuarioPassword.value.nombre} ya puede ingresar con la contraseña nueva.` })
+    await admin.restablecerPassword(usuarioPassword.value.id, passwordNueva.value, passwordAdmin.value)
+    $q.notify({ type: 'positive', multiLine: true, timeout: 7000, message: `Listo: pásale la contraseña temporal a ${usuarioPassword.value.nombre}. Al entrar, el sistema le pedirá crear la suya.` })
     dialogoPassword.value = false
   } catch (err) {
     $q.notify({ type: 'negative', message: mensajeDeError(err, 'No se pudo cambiar la contraseña.') })

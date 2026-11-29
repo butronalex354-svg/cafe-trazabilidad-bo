@@ -41,6 +41,16 @@ export default defineRouter((/* { store, ssrContext } */) => {
       return '/login'
     }
 
+    // Contraseña temporal: no se puede ir a ninguna otra parte hasta crear
+    // la propia (el servidor tambien lo bloquea). Y sin temporal, esa
+    // pantalla no tiene sentido.
+    if (token && user?.debe_cambiar_password && to.path !== '/cambiar-contrasena') {
+      return '/cambiar-contrasena'
+    }
+    if (to.path === '/cambiar-contrasena' && token && !user?.debe_cambiar_password) {
+      return `/${user?.rol}`
+    }
+
     if (to.meta.requiresAuth && to.meta.rol && user?.rol !== to.meta.rol) {
       return '/login'
     }

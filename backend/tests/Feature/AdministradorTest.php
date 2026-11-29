@@ -66,40 +66,90 @@ class AdministradorTest extends TestCase
             ->assertStatus(403);
     }
 
-    public function test_administrador_restablece_la_contrasena_olvidada_de_un_productor(): void
+    public function test_administrador_pone_una_contrasena_temporal_y_la_persona_debe_crear_la_suya(): void
     {
-        $administrador = User::factory()->administrador()->create();
+        $administrador = User::factory()->administrador()->create(['password' => 'admin12345']);
         $productor = User::factory()->create(['email' => 'olvido@cafe.bo', 'password' => 'vieja12345']);
         $productor->createToken('celular');
 
         $this->actingAs($administrador, 'sanctum')
-            ->putJson("/api/administrador/usuarios/{$productor->id}/password", ['password' => 'nueva12345'])
+            ->putJson("/api/administrador/usuarios/{$productor->id}/password", ['password' => 'temporal123', 'password_admin' => 'admin12345'])
             ->assertStatus(200);
 
-        // Las sesiones que tenia abiertas se cierran
+        // Las sesiones que tenia abiertas se cierran y queda marcada como temporal
         $this->assertSame(0, $productor->tokens()->count());
+        $this->assertTrue($productor->fresh()->debe_cambiar_password);
         // Queda en la auditoria, sin la contraseña
         $this->assertDatabaseHas('auditoria', ['usuario_afectado_id' => $productor->id, 'accion' => 'restablecer_password']);
-        $this->assertDatabaseMissing('auditoria', ['descripcion' => 'nueva12345']);
+        $this->assertDatabaseMissing('auditoria', ['descripcion' => 'temporal123']);
 
-        // Con la nueva entra; con la vieja ya no
+        // Con la temporal entra (y el sistema avisa que debe cambiarla); con la vieja ya no
         $this->app['auth']->forgetGuards();
-        $this->postJson('/api/login', ['email' => 'olvido@cafe.bo', 'password' => 'nueva12345'])->assertStatus(200);
         $this->postJson('/api/login', ['email' => 'olvido@cafe.bo', 'password' => 'vieja12345'])->assertStatus(401);
+        $token = $this->postJson('/api/login', ['email' => 'olvido@cafe.bo', 'password' => 'temporal123'])
+            ->assertStatus(200)->assertJsonPath('user.debe_cambiar_password', true)->json('token');
+
+        // Hasta que cree la suya, no puede usar el resto del sistema
+        $this->withToken($token)->getJson('/api/parcelas')->assertStatus(403)->assertJsonPath('debe_cambiar_password', true);
+        $this->withToken($token)->getJson('/api/me')->assertStatus(200);
+        // No puede quedarse con la temporal
+        $this->withToken($token)->putJson('/api/me/password', ['password_nueva' => 'temporal123', 'password_nueva_confirmation' => 'temporal123'])->assertStatus(422);
+        // Crea la suya (sin volver a escribir la temporal) y ya puede usar todo
+        $this->withToken($token)->putJson('/api/me/password', ['password_nueva' => 'mia2026abc', 'password_nueva_confirmation' => 'mia2026abc'])
+            ->assertStatus(200)->assertJsonPath('user.debe_cambiar_password', false);
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->getJson('/api/parcelas')->assertStatus(200);
     }
 
-    public function test_restablecer_contrasena_rechaza_claves_debiles_y_la_cuenta_propia(): void
+    public function test_restablecer_contrasena_pide_la_del_administrador_y_rechaza_claves_debiles_y_la_cuenta_propia(): void
+    {
+        $administrador = User::factory()->administrador()->create(['password' => 'admin12345']);
+        $productor = User::factory()->create(['password' => 'vieja12345']);
+
+        // sin confirmar, o con la contraseña del administrador equivocada: no cambia nada
+        $this->actingAs($administrador, 'sanctum')
+            ->putJson("/api/administrador/usuarios/{$productor->id}/password", ['password' => 'temporal123'])
+            ->assertStatus(422);
+        $this->actingAs($administrador, 'sanctum')
+            ->putJson("/api/administrador/usuarios/{$productor->id}/password", ['password' => 'temporal123', 'password_admin' => 'adivinando1'])
+            ->assertStatus(422)->assertJsonPath('message', 'Tu contraseña de administrador no es correcta.');
+        $this->assertFalse((bool) $productor->fresh()->debe_cambiar_password);
+
+        $this->actingAs($administrador, 'sanctum')
+            ->putJson("/api/administrador/usuarios/{$productor->id}/password", ['password' => 'micaela', 'password_admin' => 'admin12345'])
+            ->assertStatus(422);
+
+        $this->actingAs($administrador, 'sanctum')
+            ->putJson("/api/administrador/usuarios/{$administrador->id}/password", ['password' => 'otra12345', 'password_admin' => 'admin12345'])
+            ->assertStatus(422);
+    }
+
+    public function test_la_cuenta_que_crea_el_administrador_empieza_con_contrasena_temporal(): void
     {
         $administrador = User::factory()->administrador()->create();
-        $productor = User::factory()->create();
 
-        $this->actingAs($administrador, 'sanctum')
-            ->putJson("/api/administrador/usuarios/{$productor->id}/password", ['password' => 'micaela'])
-            ->assertStatus(422);
+        $this->actingAs($administrador, 'sanctum')->postJson('/api/administrador/usuarios', [
+            'nombre' => 'Compañero', 'email' => 'companero@cafe.bo', 'password' => 'inicial123', 'rol' => 'administrador',
+        ])->assertStatus(201);
 
-        $this->actingAs($administrador, 'sanctum')
-            ->putJson("/api/administrador/usuarios/{$administrador->id}/password", ['password' => 'otra12345'])
-            ->assertStatus(422);
+        $this->assertDatabaseHas('usuario', ['email' => 'companero@cafe.bo', 'debe_cambiar_password' => true]);
+    }
+
+    public function test_comando_de_emergencia_recupera_la_cuenta_de_un_administrador(): void
+    {
+        $administrador = User::factory()->administrador()->create(['email' => 'jefe@cafe.bo', 'password' => 'olvidada123']);
+        $administrador->createToken('compu');
+        $productor = User::factory()->create(['email' => 'prod@cafe.bo']);
+
+        $this->artisan('admin:recuperar', ['email' => 'jefe@cafe.bo'])
+            ->expectsOutputToContain('Contraseña temporal para jefe@cafe.bo')
+            ->assertExitCode(0);
+        $this->assertTrue($administrador->fresh()->debe_cambiar_password);
+        $this->assertSame(0, $administrador->tokens()->count());
+        $this->assertDatabaseHas('auditoria', ['usuario_afectado_id' => $administrador->id, 'accion' => 'recuperar_admin']);
+
+        // no sirve para cuentas que no son de administrador
+        $this->artisan('admin:recuperar', ['email' => 'prod@cafe.bo'])->assertExitCode(1);
     }
 
     public function test_administrador_elimina_una_cuenta_sin_datos_y_el_correo_queda_libre(): void

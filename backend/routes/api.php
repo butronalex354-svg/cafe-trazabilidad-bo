@@ -35,7 +35,9 @@ Route::post('/trazabilidad/{codigo}/reclamos', [TrazabilidadController::class, '
 
 // cuenta.activa: corta la sesion si el Administrador desactivo la cuenta.
 // rol:...: guardia central de roles (app/Http/Middleware/VerificarRol.php).
-Route::middleware(['auth:sanctum', 'cuenta.activa'])->group(function () {
+// password.propia: con contraseña temporal (puesta por el Administrador)
+// solo se permite /me, /me/password y /logout hasta que la persona cree la suya.
+Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(function () {
     // Comunes a los 3 roles
     Route::get('/me', [AuthController::class, 'me']);
     Route::put('/me', [AuthController::class, 'actualizarCuenta']);
@@ -100,7 +102,9 @@ Route::middleware(['auth:sanctum', 'cuenta.activa'])->group(function () {
         Route::put('/administrador/usuarios/{id}/rechazar', [AdministradorController::class, 'rechazarUsuario']);
         Route::put('/administrador/usuarios/{id}/desactivar', [AdministradorController::class, 'desactivarUsuario']);
         Route::put('/administrador/usuarios/{id}/reactivar', [AdministradorController::class, 'reactivarUsuario']);
-        Route::put('/administrador/usuarios/{id}/password', [AdministradorController::class, 'restablecerPassword']);
+        // throttle: la confirmacion pide la contraseña del administrador; asi
+        // no se puede probar muchas seguidas si alguien encuentra la sesion abierta.
+        Route::put('/administrador/usuarios/{id}/password', [AdministradorController::class, 'restablecerPassword'])->middleware('throttle:6,1');
         Route::delete('/administrador/usuarios/{id}', [AdministradorController::class, 'eliminarUsuario']);
         Route::get('/administrador/reportes', [AdministradorController::class, 'reportes']);
         Route::get('/administrador/auditoria', [AdministradorController::class, 'auditoria']);

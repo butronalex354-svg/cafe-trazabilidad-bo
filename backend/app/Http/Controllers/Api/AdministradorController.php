@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Models\Verificacion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
 use OpenApi\Attributes as OA;
@@ -156,6 +157,8 @@ class AdministradorController extends Controller
             'nombre' => $request->nombre,
             'email' => $request->email,
             'password' => $request->password,
+            // contraseña temporal: al primer ingreso la persona crea la suya
+            'debe_cambiar_password' => true,
             'rol' => $request->rol,
             'estado' => 'aprobado',
         ]);
@@ -236,8 +239,11 @@ class AdministradorController extends Controller
         security: [['sanctum' => []]],
         parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
-            required: ['password'],
-            properties: [new OA\Property(property: 'password', type: 'string', format: 'password', minLength: 8)]
+            required: ['password', 'password_admin'],
+            properties: [
+                new OA\Property(property: 'password', type: 'string', format: 'password', minLength: 8, description: 'Contraseña temporal: la persona debe cambiarla al ingresar'),
+                new OA\Property(property: 'password_admin', type: 'string', format: 'password', description: 'Contraseña del administrador, para confirmar'),
+            ]
         )),
         responses: [
             new OA\Response(response: 200, description: 'Contraseña restablecida'),
@@ -260,23 +266,36 @@ class AdministradorController extends Controller
 
         $validator = Validator::make($request->all(), [
             'password' => ['required', Password::min(8)->letters()->numbers()],
+            'password_admin' => 'required|string',
+        ], [
+            'password_admin.required' => 'Escribe tu contraseña de administrador para confirmar.',
         ]);
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first('password_admin') ?: 'Datos invalidos.',
                 'errors' => $validator->errors(),
             ], 422);
         }
 
-        $usuario->update(['password' => $request->password]);
+        // Confirmacion: si alguien encuentra la sesion del administrador
+        // abierta, no puede cambiar contraseñas sin saber la de el.
+        $admin = $request->user();
+        if (! $admin->password || ! Hash::check($request->password_admin, $admin->password)) {
+            return response()->json(['message' => 'Tu contraseña de administrador no es correcta.'], 422);
+        }
+
+        // Queda como contraseña TEMPORAL: al entrar, la persona tiene que
+        // crear la suya (ver ExigirCambioPassword), asi el administrador nunca
+        // conoce la definitiva.
+        $usuario->update(['password' => $request->password, 'debe_cambiar_password' => true]);
         // Cierra las sesiones que tuviera abiertas: si alguien mas estaba
         // usando la cuenta, deja de tener acceso desde ya.
         $usuario->tokens()->delete();
 
-        Auditoria::registrar($request->user()->id, $usuario->id, 'restablecer_password', "Restableció la contraseña de {$usuario->nombre} ({$usuario->email}).");
+        Auditoria::registrar($admin->id, $usuario->id, 'restablecer_password', "Le puso una contraseña temporal a {$usuario->nombre} ({$usuario->email}); deberá cambiarla al ingresar.");
 
-        return response()->json(['message' => 'Contraseña restablecida.']);
+        return response()->json(['message' => 'Contraseña temporal asignada.']);
     }
 
     /**

@@ -75,6 +75,11 @@ export const useAuthStore = defineStore('auth', {
         password_nueva: passwordNueva,
         password_nueva_confirmation: passwordNuevaConfirmation
       })
+      // Si tenia contraseña temporal, ya no: puede usar todo el sistema
+      if (this.user?.debe_cambiar_password) {
+        this.user = { ...this.user, debe_cambiar_password: false }
+        updateStoredUser(this.user)
+      }
       return data.message
     },
 

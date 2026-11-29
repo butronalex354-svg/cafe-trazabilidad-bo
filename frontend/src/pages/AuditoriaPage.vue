@@ -43,7 +43,8 @@ function etiquetaAccion (accion) {
     rechazar_usuario: 'Cuenta rechazada',
     desactivar_usuario: 'Cuenta desactivada',
     reactivar_usuario: 'Cuenta reactivada',
-    restablecer_password: 'Contraseña restablecida',
+    restablecer_password: 'Contraseña temporal asignada',
+    recuperar_admin: 'Administrador recuperado desde el servidor',
     eliminar_usuario: 'Cuenta eliminada',
     editar_cuenta: 'Datos editados'
   }[accion] || accion
@@ -57,6 +58,7 @@ function iconoAccion (accion) {
     desactivar_usuario: 'block',
     reactivar_usuario: 'check',
     restablecer_password: 'key',
+    recuperar_admin: 'admin_panel_settings',
     eliminar_usuario: 'delete_forever',
     editar_cuenta: 'edit'
   }[accion] || 'history'
@@ -70,6 +72,7 @@ function colorAccion (accion) {
     desactivar_usuario: 'grey-7',
     reactivar_usuario: 'positive',
     restablecer_password: 'brown-8',
+    recuperar_admin: 'deep-orange-8',
     eliminar_usuario: 'negative',
     editar_cuenta: 'amber-8'
   }[accion] || 'grey'

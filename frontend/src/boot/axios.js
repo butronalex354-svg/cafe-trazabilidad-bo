@@ -1,6 +1,6 @@
 import { boot } from 'quasar/wrappers'
 import axios from 'axios'
-import { getToken, clearAuth } from '@/utils/authStorage'
+import { getToken, getUser, clearAuth, updateStoredUser } from '@/utils/authStorage'
 import { BACKEND_URL } from '@/utils/backend'
 
 const api = axios.create({ baseURL: `${BACKEND_URL}/api` })
@@ -27,6 +27,12 @@ api.interceptors.response.use(
       clearAuth()
       window.location.hash = '#/login?sesion=cerrada'
       window.location.reload()
+    }
+    // El servidor pide crear la contraseña propia (tenia una temporal)
+    if (error.response?.status === 403 && error.response?.data?.debe_cambiar_password && llevabaToken) {
+      const usuario = getUser()
+      if (usuario && !usuario.debe_cambiar_password) updateStoredUser({ ...usuario, debe_cambiar_password: true })
+      if (!window.location.hash.startsWith('#/cambiar-contrasena')) window.location.hash = '#/cambiar-contrasena'
     }
     return Promise.reject(error)
   }

@@ -8,6 +8,13 @@ const routes = [
     component: () => import('@/pages/RegisterPage.vue')
   },
   {
+    // Con contraseña temporal (la puso el Administrador) se entra aqui
+    // obligado, a crear la propia, antes de usar el sistema.
+    path: '/cambiar-contrasena',
+    component: () => import('@/pages/CambiarPasswordPage.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
     // A donde redirige el backend despues de un login con Google exitoso
     // (ver GoogleAuthController::callback), con el token en ?token=...
     path: '/auth/google/callback',
