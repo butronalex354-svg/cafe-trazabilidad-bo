@@ -290,3 +290,22 @@ html, body, #q-app, .q-layout {
 .leaflet-control.mapa-boton-vista:hover {
   background: rgba(42, 31, 24, 0.95);
 }
+
+// Computadora: el area de contenido es un panel con las 4 esquinas
+// redondeadas, enmarcado por el cafe oscuro del encabezado y del menu, igual
+// que el panel del menu lateral (antes la esquina donde se juntan el
+// encabezado y el menu se veia muy cuadrada). El alto minimo se ajusta para
+// que el margen de abajo no agregue scroll en paginas cortas
+// (50px del encabezado + 12px arriba + 12px abajo).
+.q-layout.con-panel-redondo .q-page-container {
+  background: var(--gradiente-oscuro);
+  // sin esto el margen de abajo de la pagina "se escapa" del contenedor y
+  // debajo del panel se veia una franja clara en vez del marco oscuro
+  display: flow-root;
+}
+.q-layout.con-panel-redondo .q-page-container > .q-page {
+  margin: 12px 12px 12px 0;
+  border-radius: 22px;
+  min-height: calc(100vh - 74px) !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
