@@ -32,6 +32,7 @@ export default defineConfig((/* ctx */) => {
 
       'roboto-font', // optional, you are not bound to it
       'material-icons', // optional, you are not bound to it
+      'material-icons-outlined', // iconos de linea del menu lateral (prefijo o_)
     ],
 
     // Variables para index.html: la direccion del backend en la nube se agrega

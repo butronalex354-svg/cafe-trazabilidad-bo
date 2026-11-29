@@ -23,3 +23,9 @@ $positive  : #21BA45;
 $negative  : #C10015;
 $info      : #31CCEC;
 $warning   : #F2C037;
+
+// Esquinas redondeadas en todo el sistema (antes 4px, se veia muy cuadrado):
+// tarjetas, listas con borde, cuadros de texto, menus, ventanas y tablas
+// usan $generic-border-radius; los botones, $button-border-radius.
+$generic-border-radius : 12px;
+$button-border-radius  : 10px;

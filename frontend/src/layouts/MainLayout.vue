@@ -121,53 +121,74 @@
       show-if-above
       :mini="miniState"
       :width="anchoDrawer"
-      :mini-width="66"
+      :mini-width="84"
     >
+      <!-- Fondo oscuro continuo con el header y, encima, un panel flotante
+           con esquinas redondeadas, efecto vidrio y opciones por grupos
+           (diseño de referencia de iconsax, con los colores del sistema). -->
       <div class="column full-height bg-drawer-cafe">
-        <div class="q-pa-md text-center relative-position">
-          <div class="logo-plate" :class="{ 'logo-plate--mini': miniState }">
-            <img :src="miniState ? logoCafeAndino : logoCompleto" alt="Café Andino" class="brand-logo-drawer" :class="{ 'brand-logo-drawer--mini': miniState }" />
-          </div>
-        </div>
-
-        <q-separator dark />
-
-        <div class="col nav-wrap q-px-sm q-py-sm">
-          <div class="nav-indicador" :class="{ 'nav-indicador--oculto': indiceActivo === -1 }" :style="estiloIndicador"></div>
-
-          <div
-            v-for="(item, idx) in itemsMenu"
-            :key="item.ruta || item.label"
-            class="nav-item"
-            :class="{ 'nav-item--activo': idx === indiceActivo, 'nav-item--mini': miniState }"
-            @click="irA(item)"
-          >
-            <q-icon :name="item.icono" size="20px" class="nav-item-icono" />
-            <div v-if="!miniState" class="nav-item-textos">
-              <div class="nav-item-label">{{ item.label }}</div>
-              <div class="nav-item-detalle">{{ item.detalle }}</div>
+        <div class="panel-menu" :class="{ 'panel-menu--mini': miniState }">
+          <div class="panel-cabecera">
+            <span class="panel-logo-fondo"><img :src="logoCafeAndino" alt="Café Andino" class="panel-logo" /></span>
+            <div v-if="!miniState" class="panel-marca">
+              <div class="panel-marca-nombre">CaféTrace</div>
+              <div class="panel-marca-sub">{{ etiquetaRol }}</div>
             </div>
-            <q-badge v-if="item.badge" color="red" rounded class="q-ml-xs" :class="{ 'nav-badge--mini': miniState }">{{ item.badge }}</q-badge>
+            <button
+              type="button"
+              class="panel-achicar"
+              :aria-label="miniState ? 'Mostrar el menú con nombres' : 'Achicar el menú a solo íconos'"
+              @click="alternarMini"
+            >
+              <q-icon :name="miniState ? 'o_keyboard_double_arrow_right' : 'o_keyboard_double_arrow_left'" size="18px" />
+              <q-tooltip anchor="center right" self="center left">{{ miniState ? 'Mostrar nombres' : 'Solo íconos' }}</q-tooltip>
+            </button>
+          </div>
 
-            <!-- En modo colapsado (icono solo) la etiqueta aparece flotando al lado, en vez de agrandar toda la barra. -->
-            <q-tooltip v-if="miniState" anchor="center right" self="center left" class="bg-brown-9 text-body2">
-              {{ item.label }}
-            </q-tooltip>
+          <div class="panel-separador"></div>
+
+          <div ref="navEl" class="col panel-nav">
+            <!-- La "burbuja" dorada que se desliza hasta la opcion activa -->
+            <div class="nav-indicador" :class="{ 'nav-indicador--oculto': !indicador.visible }" :style="estiloIndicador"></div>
+
+            <template v-for="(item, idx) in itemsMenu" :key="item.ruta || item.label">
+              <!-- linea fina entre grupos de opciones -->
+              <div v-if="idx > 0 && item.grupo !== itemsMenu[idx - 1].grupo" class="panel-separador panel-separador--nav"></div>
+              <div
+                :ref="el => { if (el) itemEls[idx] = el }"
+                class="nav-item"
+                :class="{ 'nav-item--activo': idx === indiceActivo, 'nav-item--mini': miniState }"
+                role="link"
+                tabindex="0"
+                @click="irA(item)"
+                @keydown.enter="irA(item)"
+              >
+                <q-icon :name="'o_' + item.icono" size="20px" class="nav-item-icono" />
+                <span v-if="!miniState" class="nav-item-label">{{ item.label }}</span>
+                <span v-if="item.badge" class="nav-badge" :class="{ 'nav-badge--mini': miniState }">{{ item.badge }}</span>
+                <!-- Achicado (solo iconos): el nombre aparece flotando al lado -->
+                <q-tooltip v-if="miniState" anchor="center right" self="center left" class="bg-brown-9 text-body2">
+                  {{ item.label }}
+                </q-tooltip>
+              </div>
+            </template>
+          </div>
+
+          <div class="panel-separador"></div>
+
+          <div class="panel-pie">
+            <div class="nav-item" :class="{ 'nav-item--mini': miniState }" role="button" tabindex="0" @click="abrirMiCuenta" @keydown.enter="abrirMiCuenta">
+              <q-icon name="o_account_circle" size="20px" class="nav-item-icono" />
+              <span v-if="!miniState" class="nav-item-label">{{ auth.user?.nombre || 'Mi cuenta' }}</span>
+              <q-tooltip v-if="miniState" anchor="center right" self="center left" class="bg-brown-9 text-body2">Mi cuenta</q-tooltip>
+            </div>
+            <div class="nav-item nav-item--salir" :class="{ 'nav-item--mini': miniState }" role="button" tabindex="0" @click="cerrarSesion" @keydown.enter="cerrarSesion">
+              <q-icon name="o_logout" size="20px" class="nav-item-icono" />
+              <span v-if="!miniState" class="nav-item-label">Cerrar sesión</span>
+              <q-tooltip v-if="miniState" anchor="center right" self="center left" class="bg-brown-9 text-body2">Cerrar sesión</q-tooltip>
+            </div>
           </div>
         </div>
-
-        <q-separator dark />
-
-        <div class="q-pa-md row items-center">
-          <q-avatar size="36px" color="brown-6" text-color="white" class="q-mr-sm">
-            {{ inicialesUsuario }}
-          </q-avatar>
-          <div v-if="!miniState" class="col">
-            <div class="text-body2 text-white">{{ auth.user?.nombre }}</div>
-            <div class="text-caption text-grey-6">{{ etiquetaRol }}{{ ubicacionUsuario ? ' · ' + ubicacionUsuario : '' }}</div>
-          </div>
-        </div>
-        <q-btn flat dense no-caps color="negative" icon="logout" :label="miniState ? '' : 'Cerrar sesión'" class="full-width q-mb-sm" @click="cerrarSesion" />
       </div>
     </q-drawer>
 
@@ -304,7 +325,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, onBeforeUpdate, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
 import { useAuthStore } from '@/stores/auth'
@@ -315,7 +336,6 @@ import { api } from '@/boot/axios'
 import { reglaPassword, passwordValida, MENSAJE_PASSWORD, mensajeDeError } from '@/utils/validacionPassword'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import BarraCelular from '@/components/BarraCelular.vue'
-import logoCompleto from '@/assets/logo-cafe-andino.png'
 
 const auth = useAuthStore()
 const calidad = useCalidadStore()
@@ -383,27 +403,32 @@ const leftDrawerOpen = ref(false)
 // mouse). En pantalla angosta (celular/ventana chica) el menu ya arranca
 // oculto por completo, asi que ahi el boton tiene que mostrarlo/ocultarlo
 // entero en vez de "encogerlo" - si no, no hay forma de volver a abrirlo.
-const miniState = ref(false)
+// Se recuerda en este navegador si el menu quedo achicado (solo iconos).
+const miniState = ref((() => { try { return localStorage.getItem('menu_mini') === '1' } catch { return false } })())
+
+function alternarMini () {
+  miniState.value = !miniState.value
+  try { localStorage.setItem('menu_mini', miniState.value ? '1' : '0') } catch { /* sin almacenamiento */ }
+}
 
 function alternarMenu () {
   if ($q.screen.lt.md) {
     leftDrawerOpen.value = !leftDrawerOpen.value
   } else {
-    miniState.value = !miniState.value
+    alternarMini()
   }
 }
 
 // En celular, 230px tapaba casi toda la pantalla (se veia muy invasivo).
 // Se deja un poco de fondo visible siempre, sin pasar de 260px en pantallas
 // grandes ni angostarse tanto que el texto de los items no entre.
-const anchoDrawer = computed(() => Math.min(260, Math.max(220, $q.screen.width * 0.78)))
+const anchoDrawer = computed(() => Math.min(268, Math.max(230, $q.screen.width * 0.78)))
 
 const etiquetaRol = computed(() => {
   const nombres = { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador' }
   return nombres[auth.rol] || ''
 })
 
-const ubicacionUsuario = computed(() => null) // reservado para cuando el perfil tenga "municipio/región" propio
 
 const inicialesUsuario = computed(() => {
   const nombre = auth.user?.nombre || ''
@@ -416,34 +441,34 @@ const inicialesUsuario = computed(() => {
 const itemsMenu = computed(() => {
   if (auth.rol === 'administrador') {
     return [
-      { label: 'Panel', detalle: 'Usuarios y reportes', icono: 'dashboard', ruta: '/administrador' },
-      { label: 'Buscar lotes', detalle: 'Búsqueda general', icono: 'travel_explore', ruta: '/administrador/buscar' },
-      { label: 'Reclamos', detalle: 'Reclamos de compradores', icono: 'support_agent', ruta: '/administrador/reclamos', badge: admin.reclamosPendientes || null },
-      { label: 'Exportación', detalle: 'Autorizar lotes verificados', icono: 'local_shipping', ruta: '/administrador/exportacion', badge: admin.lotesParaExportar.length || null },
-      { label: 'Auditoría', detalle: 'Historial de cambios', icono: 'history', ruta: '/administrador/auditoria' }
+      { label: 'Panel', detalle: 'Usuarios y reportes', icono: 'dashboard', ruta: '/administrador', grupo: 1 },
+      { label: 'Buscar lotes', detalle: 'Búsqueda general', icono: 'travel_explore', ruta: '/administrador/buscar', grupo: 1 },
+      { label: 'Reclamos', detalle: 'Reclamos de compradores', icono: 'support_agent', ruta: '/administrador/reclamos', grupo: 2, badge: admin.reclamosPendientes || null },
+      { label: 'Exportación', detalle: 'Autorizar lotes verificados', icono: 'local_shipping', ruta: '/administrador/exportacion', grupo: 2, badge: admin.lotesParaExportar.length || null },
+      { label: 'Auditoría', detalle: 'Historial de cambios', icono: 'history', ruta: '/administrador/auditoria', grupo: 3 }
     ]
   }
   if (auth.rol === 'verificador') {
     return [
-      { label: 'Todas', detalle: 'Todas las solicitudes', icono: 'list_alt', ruta: '/verificador' },
-      { label: 'Pendientes', detalle: 'Por revisar', icono: 'schedule', ruta: '/verificador/pendientes', badge: verificacion.pendientes || null },
-      { label: 'Observados', detalle: 'Con correcciones pedidas', icono: 'visibility', ruta: '/verificador/observados' },
-      { label: 'Verificados', detalle: 'Ya aprobados', icono: 'check_circle', ruta: '/verificador/verificados' },
-      { label: 'Rechazados', detalle: 'No aprobados', icono: 'cancel', ruta: '/verificador/rechazados' }
+      { label: 'Todas', detalle: 'Todas las solicitudes', icono: 'list_alt', ruta: '/verificador', grupo: 1 },
+      { label: 'Pendientes', detalle: 'Por revisar', icono: 'schedule', ruta: '/verificador/pendientes', grupo: 1, badge: verificacion.pendientes || null },
+      { label: 'Observados', detalle: 'Con correcciones pedidas', icono: 'visibility', ruta: '/verificador/observados', grupo: 2 },
+      { label: 'Verificados', detalle: 'Ya aprobados', icono: 'check_circle', ruta: '/verificador/verificados', grupo: 2 },
+      { label: 'Rechazados', detalle: 'No aprobados', icono: 'cancel', ruta: '/verificador/rechazados', grupo: 2 }
     ]
   }
   if (auth.rol !== 'productor') {
     return [{ label: 'Dashboard', detalle: '', icono: 'dashboard', ruta: `/${auth.rol}` }]
   }
   return [
-    { label: 'Inicio', detalle: 'Resumen general', icono: 'home', ruta: '/productor' },
-    { label: 'Parcelas', detalle: 'Gestión de parcelas', icono: 'map', ruta: '/productor/parcelas' },
-    { label: 'Producción', detalle: 'Cosechas y lotes', icono: 'agriculture', ruta: '/productor/produccion' },
-    { label: 'Monitoreo', detalle: 'Clima y observaciones', icono: 'wb_cloudy', ruta: '/productor/monitoreo' },
-    { label: 'Procesamiento', detalle: 'Etapas post-cosecha', icono: 'settings_suggest', ruta: '/productor/procesamiento' },
-    { label: 'Calidad', detalle: 'Diagnóstico IA', icono: 'eco', ruta: '/productor/calidad' },
-    { label: 'Inventario', detalle: 'Stock por lote', icono: 'inventory_2', ruta: '/productor/inventario' },
-    { label: 'Alertas', detalle: 'Plagas y avisos', icono: 'notifications_active', ruta: '/productor/calidad?seccion=alertas', badge: calidad.alertasNoLeidas }
+    { label: 'Inicio', detalle: 'Resumen general', icono: 'home', ruta: '/productor', grupo: 1 },
+    { label: 'Parcelas', detalle: 'Gestión de parcelas', icono: 'map', ruta: '/productor/parcelas', grupo: 1 },
+    { label: 'Producción', detalle: 'Cosechas y lotes', icono: 'agriculture', ruta: '/productor/produccion', grupo: 1 },
+    { label: 'Monitoreo', detalle: 'Clima y observaciones', icono: 'wb_cloudy', ruta: '/productor/monitoreo', grupo: 2 },
+    { label: 'Procesamiento', detalle: 'Etapas post-cosecha', icono: 'settings_suggest', ruta: '/productor/procesamiento', grupo: 2 },
+    { label: 'Calidad', detalle: 'Diagnóstico IA', icono: 'eco', ruta: '/productor/calidad', grupo: 2 },
+    { label: 'Inventario', detalle: 'Stock por lote', icono: 'inventory_2', ruta: '/productor/inventario', grupo: 2 },
+    { label: 'Alertas', detalle: 'Plagas y avisos', icono: 'notifications_active', ruta: '/productor/calidad?seccion=alertas', grupo: 3, badge: calidad.alertasNoLeidas }
   ]
 })
 
@@ -497,12 +522,33 @@ function esRutaActual (ruta) {
 
 // "Burbuja" flotante que marca SOLO la seccion activa (no sigue al mouse en
 // hover, el usuario pidio que el efecto pase nomas al hacer clic/navegar).
-// Como todos los items miden lo mismo (3.5rem en el CSS), la posicion se
-// calcula solo con el indice. ROW_HEIGHT esta en px reales, asi que tiene
-// que escalar junto con el tamano de letra (3.5rem = 56px a 16px base).
-const ROW_HEIGHT = computed(() => 56 * tamanoTexto.value)
+// Como entre grupos hay lineas separadoras, la posicion ya no se calcula con
+// el indice: se mide la opcion activa en pantalla (tambien sirve cuando
+// cambia el tamaño de letra o se achica el menu).
+const navEl = ref(null)
+const itemEls = ref([])
+onBeforeUpdate(() => { itemEls.value = [] })
+const indicador = reactive({ y: 0, alto: 0, visible: false })
 
 const indiceActivo = computed(() => itemsMenu.value.findIndex(i => esRutaActual(i.ruta)))
+
+function medirIndicador () {
+  const el = itemEls.value[indiceActivo.value]
+  if (!el) { indicador.visible = false; return }
+  indicador.y = el.offsetTop
+  indicador.alto = el.offsetHeight
+  indicador.visible = true
+}
+watch([indiceActivo, miniState, tamanoTexto, () => itemsMenu.value.length], () => nextTick(medirIndicador))
+let observadorMenu = null
+onMounted(() => {
+  nextTick(medirIndicador)
+  if (navEl.value && window.ResizeObserver) {
+    observadorMenu = new ResizeObserver(() => medirIndicador())
+    observadorMenu.observe(navEl.value)
+  }
+})
+onBeforeUnmount(() => { if (observadorMenu) observadorMenu.disconnect() })
 
 // Efecto "gota liquida" (video de referencia: se aplasta/estira mientras se
 // desliza y recien al llegar recupera su forma normal) en vez de moverse
@@ -519,11 +565,11 @@ watch(indiceActivo, (nuevo, anterior) => {
 })
 
 const estiloIndicador = computed(() => {
-  const y = Math.max(indiceActivo.value, 0) * ROW_HEIGHT.value
-  const escalaX = apachurrado.value ? 1.12 : 1
-  const escalaY = apachurrado.value ? 0.72 : 1
+  const escalaX = apachurrado.value ? 1.08 : 1
+  const escalaY = apachurrado.value ? 0.78 : 1
   return {
-    transform: `translateY(${y}px) scale(${escalaX}, ${escalaY})`
+    height: indicador.alto + 'px',
+    transform: `translateY(${indicador.y}px) scale(${escalaX}, ${escalaY})`
   }
 })
 
@@ -749,65 +795,146 @@ const ayudaRol = computed(() => ayudaPorRol[auth.rol] || [])
   text-overflow: ellipsis;
 }
 
-/* Placa suave detras del logo: el texto "CAFE ANDINO" del logo es oscuro,
-   y sobre un fondo tan oscuro como el del drawer se perderia. Este resplandor
-   claro de fondo le da suficiente contraste sin tapar el logo con una caja. */
-.logo-plate {
-  display: inline-block;
-  padding: 14px;
-  border-radius: 20px;
-  background: radial-gradient(circle, rgba(255, 226, 178, 0.95) 0%, rgba(224, 168, 74, 0.55) 45%, rgba(138, 90, 30, 0.15) 70%, transparent 85%);
+/* ===== Menu lateral: panel flotante con esquinas redondeadas, efecto
+   vidrio y grupos (referencia iconsax), con los colores del sistema. ===== */
+.panel-menu {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 12px 10px 12px 12px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(255, 240, 220, 0.07) 0%, rgba(255, 240, 220, 0.025) 100%);
+  border: 1px solid rgba(224, 168, 74, 0.22);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  overflow: hidden;
 }
-.brand-logo-drawer {
-  width: 150px;
-  height: auto;
+.panel-menu--mini {
+  margin: 12px 9px;
+}
+
+.panel-cabecera {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 14px 12px;
+}
+.panel-menu--mini .panel-cabecera {
+  flex-direction: column;
+  padding: 14px 0 10px;
+}
+/* resplandor claro detras del logo: su texto es oscuro y se perderia sobre el fondo */
+.panel-logo-fondo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 226, 178, 0.9) 0%, rgba(224, 168, 74, 0.35) 60%, transparent 76%);
+}
+.panel-logo {
+  width: 36px;
+  height: 36px;
   object-fit: contain;
-  display: block;
+}
+.panel-marca {
+  min-width: 0;
+  line-height: 1.2;
+}
+.panel-marca-nombre {
+  font-size: 15px;
+  font-weight: 700;
+  color: #fbe6c4;
+  letter-spacing: .2px;
+}
+.panel-marca-sub {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+}
+.panel-achicar {
+  margin-left: auto;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  border: 1px solid rgba(224, 168, 74, 0.25);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e8cf9a;
+  cursor: pointer;
+  transition: background .2s ease, border-color .2s ease, color .2s ease;
+}
+.panel-achicar:hover {
+  background: rgba(224, 168, 74, 0.14);
+  border-color: rgba(240, 200, 120, 0.55);
+  color: #fff3d6;
+}
+.panel-menu--mini .panel-achicar {
+  margin-left: 0;
 }
 
-.nav-wrap {
+/* linea fina entre grupos */
+.panel-separador {
+  flex: none;
+  height: 1px;
+  margin: 6px 16px;
+  background: linear-gradient(90deg, transparent, rgba(224, 168, 74, 0.3), transparent);
+}
+.panel-separador--nav {
+  margin: 8px 6px;
+}
+
+.panel-nav {
   position: relative;
-  /* Cuando la ventana es baja, los 7 items del menu no entraban completos y
-     se encimaban con el separador de abajo (usuario/cerrar sesion). Ahora
-     el menu hace su propio scroll interno en vez de desbordarse. */
+  min-height: 0;
+  padding: 4px 10px;
+  /* Si la ventana es baja, el menu hace su propio scroll en vez de desbordarse */
   overflow-y: auto;
-  /* Barra de scroll con color del tema en vez del gris/blanco por defecto. */
+  overflow-x: hidden;
   scrollbar-width: thin;
-  scrollbar-color: #d6a84a #2a1f18;
+  scrollbar-color: #d6a84a transparent;
 }
-.nav-wrap::-webkit-scrollbar {
-  width: 8px;
+.panel-nav::-webkit-scrollbar {
+  width: 6px;
 }
-.nav-wrap::-webkit-scrollbar-track {
-  background: #2a1f18;
-}
-.nav-wrap::-webkit-scrollbar-thumb {
+.panel-nav::-webkit-scrollbar-thumb {
   background: linear-gradient(180deg, #e0a84a, #8a5a1e);
-  border-radius: 8px;
+  border-radius: 6px;
 }
-.nav-wrap::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, #f0c878, #a86a28);
+.panel-pie {
+  padding: 4px 10px 12px;
 }
 
-/* La "burbuja"/gota que se desliza entre los items (imagen de referencia:
-   Elastic Navigation) con la misma curva elastica que el usuario mando. */
+/* La burbuja dorada que se desliza hasta la opcion activa, con la rayita
+   brillante al costado (como en la referencia, pero en dorado). */
 .nav-indicador {
   position: absolute;
-  left: 0.5rem;
-  right: 0.5rem;
-  top: 0.5rem;
-  height: 3rem;
-  border-radius: 0.875rem;
-  background: var(--gradiente-principal);
-  box-shadow: 0 3px 12px rgba(224, 168, 74, 0.35);
-  /* La curva elastica original (cubic-bezier(.68,-.55,.265,1.55)) tiene
-     "anticipacion": antes de moverse hacia el destino, retrocede un toque
-     de mas - eso se veia como un salto raro antes de llegar al item de
-     verdad. Con una curva sin ese retroceso, se desliza directo al lugar. */
-  transition: transform .3s cubic-bezier(.4, 0, .2, 1), opacity .2s ease;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  border-radius: 14px;
+  background: linear-gradient(90deg, rgba(224, 168, 74, 0.3) 0%, rgba(224, 168, 74, 0.1) 100%);
+  border: 1px solid rgba(240, 200, 120, 0.5);
+  box-shadow: 0 0 18px rgba(224, 168, 74, 0.32), inset 0 0 14px rgba(224, 168, 74, 0.14);
+  transition: transform .3s cubic-bezier(.4, 0, .2, 1), height .3s ease, opacity .2s ease;
   transform-origin: center;
   z-index: 0;
   pointer-events: none;
+}
+.nav-indicador::before {
+  content: '';
+  position: absolute;
+  left: -9px;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 3px;
+  background: #f3c969;
+  box-shadow: 0 0 10px 1px rgba(243, 201, 105, 0.8);
 }
 .nav-indicador--oculto {
   opacity: 0;
@@ -818,62 +945,85 @@ const ayudaRol = computed(() => ayudaPorRol[auth.rol] || [])
   z-index: 1;
   display: flex;
   align-items: center;
-  height: 3.5rem;
-  padding: 0 0.875rem;
-  gap: 0.75rem;
+  gap: 12px;
+  height: 2.75rem;
+  margin: 2px 0;
+  padding: 0 14px;
+  border-radius: 14px;
   cursor: pointer;
-  color: rgba(255, 255, 255, 0.65);
-  transition: color .25s ease;
+  color: rgba(255, 255, 255, 0.62);
+  transition: color .2s ease, background .2s ease;
+  outline: none;
 }
-.nav-item:hover {
-  color: rgba(255, 255, 255, 0.9);
+.nav-item:hover,
+.nav-item:focus-visible {
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.045);
+}
+.nav-item--activo,
+.nav-item--activo:hover {
+  color: #fff6e8;
+  background: transparent;
 }
 .nav-item-icono {
-  color: inherit;
   flex-shrink: 0;
+  color: inherit;
+  transition: color .2s ease, filter .2s ease;
 }
-.nav-item-textos {
-  min-width: 0;
-  overflow: hidden;
+.nav-item--activo .nav-item-icono {
+  color: #f3d38a;
+  filter: drop-shadow(0 0 6px rgba(243, 201, 105, 0.6));
 }
 .nav-item-label {
+  flex: 1;
+  min-width: 0;
   font-size: 0.875rem;
-  line-height: 1.3;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.nav-item-detalle {
-  font-size: 0.6875rem;
-  line-height: 1.3;
-  opacity: .8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* numerito de pendientes/alertas: pastilla con borde dorado */
+.nav-badge {
+  margin-left: auto;
+  flex: none;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  border: 1px solid rgba(240, 200, 120, 0.55);
+  background: rgba(0, 0, 0, 0.25);
+  color: #f3d38a;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
-.nav-item--activo {
-  color: #fff6e8;
+.nav-item--salir {
+  color: rgba(255, 150, 130, 0.85);
 }
-.nav-item--activo .nav-item-detalle {
-  color: #fbe6c4;
+.nav-item--salir:hover,
+.nav-item--salir:focus-visible {
+  color: #ff9e8a;
+  background: rgba(255, 82, 82, 0.08);
 }
 
-/* Modo colapsado: icono centrado, sin texto (el nombre sale en el tooltip). */
+/* Achicado: solo iconos centrados (el nombre sale en el tooltip) */
 .nav-item--mini {
-  padding: 0;
   justify-content: center;
+  padding: 0;
 }
 .nav-badge--mini {
   position: absolute;
-  top: 6px;
-  right: 10px;
-}
-
-.logo-plate--mini {
-  padding: 8px;
-  border-radius: 14px;
-}
-.brand-logo-drawer--mini {
-  width: 38px;
+  top: 3px;
+  right: 3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  border: 0;
+  background: #e0a84a;
+  color: #2a1f18;
 }
 </style>
