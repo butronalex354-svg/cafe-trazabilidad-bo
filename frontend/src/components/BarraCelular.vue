@@ -160,6 +160,17 @@ function ir (item) {
   /* Mismos colores del tema del sistema (css/app.scss): fondo café oscuro y dorado */
   --fondo: color-mix(in srgb, var(--color-fondo-oscuro, #2a1f18) 95%, transparent);
   --brillo: var(--color-primario, #d4a62f);
+  /* Relleno de los costados (igual que en AutoMaster): el justo para que la
+     curva de 100px, centrada en el ícono de la primera y la última pestaña,
+     termine unos 7px dentro de la esquina redondeada (radio 24px) y no
+     sobresalga. Así la curva es la misma en todas las pestañas. Depende del
+     ancho del celular (la barra mide 100vw - 24px) y de cuántas pestañas hay:
+     el centro de la primera tiene que quedar a 67px del borde. En un celular
+     de 360px son ~41px; en uno de 412px, ~34px; en la tablet, 16px. */
+  --relleno: max(
+    16px,
+    calc((66px - (100vw - 26px) / (2 * var(--n))) * var(--n) / (var(--n) - 1))
+  );
 
   position: relative;
   display: grid;
@@ -167,7 +178,7 @@ function ir (item) {
   max-width: 560px;
   height: 66px;
   margin: 0 auto;
-  padding: 0 12px;
+  padding: 0 var(--relleno);
   border: 1px solid rgb(255 255 255 / 0.09);
   border-radius: 24px;
   background: var(--fondo);
@@ -183,8 +194,8 @@ function ir (item) {
 .barra__joroba {
   position: absolute;
   top: -27px;
-  left: 12px; /* el mismo relleno de la barra */
-  width: calc((100% - 24px) / var(--n));
+  left: var(--relleno); /* el mismo relleno de la barra */
+  width: calc((100% - 2 * var(--relleno)) / var(--n));
   height: 28px;
   pointer-events: none;
   transform: translateX(calc(var(--i) * 100%));
