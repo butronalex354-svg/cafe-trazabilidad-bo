@@ -53,14 +53,77 @@ class VerificacionExportacionTest extends TestCase
             ->assertStatus(200)
             ->assertJsonFragment(['id' => $cosecha->id]);
 
+        // Sin decir a donde va, no se autoriza
         $this->actingAs($administrador, 'sanctum')
             ->putJson("/api/administrador/lotes/{$cosecha->id}/autorizar-exportacion")
+            ->assertStatus(422);
+        $this->assertDatabaseMissing('inventario', ['cosecha_id' => $cosecha->id, 'estado' => 'exportado']);
+
+        $this->actingAs($administrador, 'sanctum')
+            ->putJson("/api/administrador/lotes/{$cosecha->id}/autorizar-exportacion", self::DESTINO)
             ->assertStatus(200);
 
         $this->assertDatabaseHas('inventario', [
             'cosecha_id' => $cosecha->id,
             'estado' => 'exportado',
         ]);
+        $this->assertDatabaseHas('exportacion', ['cosecha_id' => $cosecha->id, 'pais_destino' => 'Alemania', 'medio_transporte' => 'barco']);
+    }
+
+    private const DESTINO = [
+        'pais_destino' => 'Alemania', 'ciudad_destino' => 'Hamburgo', 'comprador' => 'Tostaduría Ejemplo GmbH',
+        'medio_transporte' => 'barco', 'numero_guia' => 'MSCU1234567',
+        'enlace_seguimiento' => 'https://www.msc.com/track-a-shipment', 'lat_destino' => 53.5511, 'lng_destino' => 9.9937,
+    ];
+
+    private function loteExportado(): Cosecha
+    {
+        [$usuarioProductor, $cosecha] = $this->crearLote();
+        $verificador = User::factory()->verificador()->create();
+        $administrador = User::factory()->administrador()->create();
+        $this->actingAs($usuarioProductor, 'sanctum')->postJson("/api/cosechas/{$cosecha->id}/solicitar-verificacion");
+        $verificacion = $cosecha->verificacion()->first();
+        $this->actingAs($verificador, 'sanctum')->putJson("/api/verificador/solicitudes/{$verificacion->id}", ['estado' => 'verificado']);
+        $this->actingAs($administrador, 'sanctum')
+            ->putJson("/api/administrador/lotes/{$cosecha->id}/autorizar-exportacion", self::DESTINO)->assertStatus(200);
+
+        return $cosecha;
+    }
+
+    public function test_el_envio_guarda_el_lugar_y_el_punto_gps_y_la_pagina_publica_muestra_la_ruta_sin_el_comprador(): void
+    {
+        $cosecha = $this->loteExportado();
+        $administrador = User::where('rol', 'administrador')->first();
+
+        $this->actingAs($administrador, 'sanctum')->postJson("/api/administrador/lotes/{$cosecha->id}/envio", [
+            'estado' => 'en_transito', 'fecha' => now()->toDateString(), 'lugar' => 'Puerto de Arica, Chile', 'lat' => -18.4783, 'lng' => -70.3126,
+        ])->assertStatus(201);
+        // si manda la latitud tiene que mandar la longitud
+        $this->actingAs($administrador, 'sanctum')->postJson("/api/administrador/lotes/{$cosecha->id}/envio", [
+            'estado' => 'en_aduana', 'fecha' => now()->toDateString(), 'lat' => -18.4783,
+        ])->assertStatus(422);
+
+        $this->app['auth']->forgetGuards();
+        $publica = $this->getJson("/api/trazabilidad/{$cosecha->codigo_trazabilidad}")->assertStatus(200);
+        $publica->assertJsonPath('exportacion.pais_destino', 'Alemania')
+            ->assertJsonPath('exportacion.lat_destino', 53.5511)
+            ->assertJsonPath('envios.0.lugar', 'Puerto de Arica, Chile')
+            ->assertJsonPath('envios.0.lat', -18.4783);
+        $this->assertArrayNotHasKey('comprador', $publica->json('exportacion'));
+    }
+
+    public function test_el_enlace_de_seguimiento_tiene_que_ser_una_direccion_web(): void
+    {
+        [$usuarioProductor, $cosecha] = $this->crearLote();
+        $verificador = User::factory()->verificador()->create();
+        $administrador = User::factory()->administrador()->create();
+        $this->actingAs($usuarioProductor, 'sanctum')->postJson("/api/cosechas/{$cosecha->id}/solicitar-verificacion");
+        $verificacion = $cosecha->verificacion()->first();
+        $this->actingAs($verificador, 'sanctum')->putJson("/api/verificador/solicitudes/{$verificacion->id}", ['estado' => 'verificado']);
+
+        $this->actingAs($administrador, 'sanctum')
+            ->putJson("/api/administrador/lotes/{$cosecha->id}/autorizar-exportacion", ['enlace_seguimiento' => 'javascript:alert(1)'] + self::DESTINO)
+            ->assertStatus(422);
     }
 
     public function test_no_se_puede_exportar_un_lote_que_no_fue_verificado(): void

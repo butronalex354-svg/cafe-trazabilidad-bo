@@ -16,11 +16,16 @@ class Envio extends Model
         'estado',
         'fecha',
         'nota',
+        'lugar',
+        'lat',
+        'lng',
         'created_at',
     ];
 
     protected $casts = [
         'fecha' => 'date',
+        'lat' => 'float',
+        'lng' => 'float',
         'created_at' => 'datetime',
     ];
 

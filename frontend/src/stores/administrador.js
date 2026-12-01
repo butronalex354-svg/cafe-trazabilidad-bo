@@ -95,8 +95,10 @@ export const useAdministradorStore = defineStore('administrador', {
       }
     },
 
-    async autorizarExportacion (cosechaId) {
-      const { data } = await api.put(`/administrador/lotes/${cosechaId}/autorizar-exportacion`)
+    // destino: { pais_destino, ciudad_destino, comprador, medio_transporte,
+    //   numero_guia?, enlace_seguimiento?, lat_destino?, lng_destino? }
+    async autorizarExportacion (cosechaId, destino) {
+      const { data } = await api.put(`/administrador/lotes/${cosechaId}/autorizar-exportacion`, destino)
       this.lotesParaExportar = this.lotesParaExportar.filter(c => c.id !== cosechaId)
       return data
     },

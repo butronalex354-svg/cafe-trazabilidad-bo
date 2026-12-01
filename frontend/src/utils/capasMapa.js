@@ -1,77 +1,23 @@
-// Fondo de los mapas de parcelas.
-// Por defecto la VISTA SATELITAL (fotos reales del terreno, de Esri, gratis
-// con atribucion) con los nombres de los lugares encima; con un boton en la
-// esquina se cambia al mapa de calles (OpenStreetMap). En el campo el mapa de
-// calles casi no tiene detalle (se ve gris), la foto muestra el cafetal,
-// los caminos y el monte.
+// Lo que se dibuja encima de los mapas (el fondo, el buscador y el GPS los
+// pone el componente MapaCafe). Los estilos de los pines estan en css/app.scss
+// porque Leaflet los crea fuera de los componentes.
 import L from 'leaflet'
-
-const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services'
-// En zonas rurales de los Yungas, Esri tiene fotos hasta el nivel 17; desde
-// el 18 devuelve un cuadro gris "Map data not yet available". Con
-// maxNativeZoom 17, al acercar mas se agranda la foto del 17 en vez del gris.
-const ZOOM_FOTO = 17
-const ZOOM_MAX = 19
-const CLAVE = 'mapa_vista' // recuerda la ultima vista elegida en este navegador
 
 // Borde de la parcela: dorado claro con un contorno oscuro debajo, para que
 // se vea bien tanto sobre la foto (verde oscura) como sobre el mapa (claro).
 export const COLOR_BORDE = '#ffd54f'
 const HALO = { color: '#3e2723', weight: 6, opacity: 0.55, fill: false, interactive: false }
 
-function leerVista () {
-  try { return localStorage.getItem(CLAVE) === 'mapa' ? 'mapa' : 'satelite' } catch { return 'satelite' }
-}
-function guardarVista (v) {
-  try { localStorage.setItem(CLAVE, v) } catch { /* sin almacenamiento: no pasa nada */ }
-}
+// Pin con forma de gota, como el de "mi negocio" en AutoMaster, en dorado
+export const iconoPin = L.divIcon({
+  html: '<span class="pin-cafe" aria-hidden="true"></span>',
+  className: 'pin-cafe__contenedor',
+  iconSize: [30, 30],
+  iconAnchor: [15, 30],
+  popupAnchor: [0, -28]
+})
 
-export function agregarFondo (map) {
-  const satelite = L.layerGroup([
-    L.tileLayer(`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, {
-      attribution: 'Imágenes &copy; Esri, Maxar, Earthstar Geographics',
-      maxNativeZoom: ZOOM_FOTO,
-      maxZoom: ZOOM_MAX
-    }),
-    // nombres de pueblos, rios y limites encima de la foto
-    L.tileLayer(`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, {
-      maxNativeZoom: ZOOM_FOTO,
-      maxZoom: ZOOM_MAX
-    })
-  ])
-  const calles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: ZOOM_MAX
-  })
-
-  let vista = leerVista()
-  ;(vista === 'mapa' ? calles : satelite).addTo(map)
-
-  const Boton = L.Control.extend({
-    options: { position: 'topright' },
-    onAdd () {
-      const b = L.DomUtil.create('button', 'mapa-boton-vista')
-      b.type = 'button'
-      // que el clic no llegue al mapa (en el selector, un clic marca un punto)
-      L.DomEvent.disableClickPropagation(b)
-      L.DomEvent.disableScrollPropagation(b)
-      const pintar = () => {
-        b.textContent = vista === 'satelite' ? 'Ver mapa' : 'Ver satélite'
-        b.title = vista === 'satelite' ? 'Cambiar al mapa de calles' : 'Cambiar a la foto satelital'
-      }
-      L.DomEvent.on(b, 'click', () => {
-        if (vista === 'satelite') { map.removeLayer(satelite); calles.addTo(map); vista = 'mapa' } else { map.removeLayer(calles); satelite.addTo(map); vista = 'satelite' }
-        guardarVista(vista)
-        pintar()
-      })
-      pintar()
-      return b
-    }
-  })
-  new Boton().addTo(map)
-}
-
-// Dibuja el area de la parcela (poligono) con su contorno oscuro.
+// Area de la parcela (poligono) con su contorno oscuro.
 // Devuelve un grupo: sirve para getBounds() y bindTooltip() como un poligono.
 export function areaParcela (latlngs, { punteada = false } = {}) {
   const linea = { color: COLOR_BORDE, weight: 3, fillColor: COLOR_BORDE, fillOpacity: 0.18, ...(punteada ? { dashArray: '6 6' } : {}) }
@@ -89,4 +35,40 @@ export function areaAproximada (centro, radio) {
 // Linea (mientras se dibuja el borde con 1 o 2 puntos)
 export function lineaBorde (latlngs) {
   return L.featureGroup([L.polyline(latlngs, HALO), L.polyline(latlngs, { color: COLOR_BORDE, weight: 3, dashArray: '4 4' })])
+}
+
+// ---------- Ruta del envio ----------
+const COLOR_ESTADO = { listo_transporte: '#8d6e63', en_transito: '#1e88e5', en_aduana: '#fb8c00', entregado: '#43a047' }
+
+// Punto numerado de una etapa del envio (1, 2, 3...), del color del estado
+export function iconoEtapa (numero, estado) {
+  return L.divIcon({
+    html: `<span class="etapa-envio" style="--color-etapa:${COLOR_ESTADO[estado] || '#8d6e63'}">${numero}</span>`,
+    className: 'etapa-envio__contenedor',
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+    popupAnchor: [0, -14]
+  })
+}
+
+// Bandera del destino final
+export const iconoDestino = L.divIcon({
+  html: '<span class="destino-envio" aria-hidden="true">⚑</span>',
+  className: 'destino-envio__contenedor',
+  iconSize: [32, 32],
+  iconAnchor: [16, 30],
+  popupAnchor: [0, -28]
+})
+
+// Linea de la ruta: continua por donde ya paso, punteada hasta el destino
+export function lineaRuta (latlngs, { pendiente = false } = {}) {
+  return L.featureGroup([
+    L.polyline(latlngs, { ...HALO, weight: 7, opacity: 0.45 }),
+    L.polyline(latlngs, { color: COLOR_BORDE, weight: 3.5, opacity: 0.95, ...(pendiente ? { dashArray: '8 8' } : {}) })
+  ])
+}
+
+// Texto seguro para meter en un popup (los datos vienen de lo que escribe la gente)
+export function escapar (texto) {
+  return String(texto ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }

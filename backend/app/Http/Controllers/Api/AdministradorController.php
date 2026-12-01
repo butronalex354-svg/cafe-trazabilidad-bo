@@ -7,6 +7,7 @@ use App\Models\Alerta;
 use App\Models\Auditoria;
 use App\Models\Cosecha;
 use App\Models\Envio;
+use App\Models\Exportacion;
 use App\Models\Inventario;
 use App\Models\Parcela;
 use App\Models\Reclamo;
@@ -484,10 +485,23 @@ class AdministradorController extends Controller
         tags: ['Administrador'],
         security: [['sanctum' => []]],
         parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'), description: 'ID de la cosecha (lote)')],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
+            required: ['pais_destino', 'ciudad_destino', 'comprador', 'medio_transporte'],
+            properties: [
+                new OA\Property(property: 'pais_destino', type: 'string', example: 'Alemania'),
+                new OA\Property(property: 'ciudad_destino', type: 'string', example: 'Hamburgo'),
+                new OA\Property(property: 'comprador', type: 'string', description: 'No se muestra en la página pública del QR'),
+                new OA\Property(property: 'medio_transporte', type: 'string', enum: ['camion', 'barco', 'avion']),
+                new OA\Property(property: 'numero_guia', type: 'string', nullable: true, description: 'Guía aérea o número de contenedor'),
+                new OA\Property(property: 'enlace_seguimiento', type: 'string', format: 'uri', nullable: true, description: 'Página de seguimiento de la naviera o aerolínea'),
+                new OA\Property(property: 'lat_destino', type: 'number', nullable: true),
+                new OA\Property(property: 'lng_destino', type: 'number', nullable: true),
+            ]
+        )),
         responses: [
             new OA\Response(response: 200, description: 'Exportación autorizada'),
             new OA\Response(response: 403, description: 'No es Administrador'),
-            new OA\Response(response: 422, description: 'El lote todavía no fue verificado'),
+            new OA\Response(response: 422, description: 'El lote todavía no fue verificado, o faltan datos del destino'),
         ]
     )]
     public function autorizarExportacion(Request $request, int $cosechaId)
@@ -504,15 +518,51 @@ class AdministradorController extends Controller
             return response()->json(['message' => 'Este lote no tiene registro de inventario.'], 422);
         }
 
-        $cosecha->inventario->update([
-            'estado' => 'exportado',
-            'cantidad_disponible' => 0,
-            'fecha_actualizacion' => now(config('app.zona_local'))->toDateString(),
+        // A donde va el lote: el comprador de otro pais lo ve en la pagina
+        // del QR (menos el nombre del comprador) y sirve para el mapa de la ruta.
+        $validator = Validator::make($request->all(), [
+            'pais_destino' => 'required|string|max:80',
+            'ciudad_destino' => 'required|string|max:120',
+            'comprador' => 'required|string|max:150',
+            'medio_transporte' => 'required|in:camion,barco,avion',
+            'numero_guia' => 'nullable|string|max:80',
+            'enlace_seguimiento' => 'nullable|url:http,https|max:500',
+            'lat_destino' => 'nullable|numeric|between:-90,90|required_with:lng_destino',
+            'lng_destino' => 'nullable|numeric|between:-180,180|required_with:lat_destino',
+        ], [
+            'pais_destino.required' => 'Indica el país de destino.',
+            'ciudad_destino.required' => 'Indica la ciudad o puerto de destino.',
+            'comprador.required' => 'Indica quién compra el lote.',
+            'medio_transporte.required' => 'Elige el medio de transporte.',
+            'enlace_seguimiento.url' => 'El enlace de seguimiento tiene que ser una dirección web (https://...).',
         ]);
 
-        Auditoria::registrar($request->user()->id, null, 'autorizar_exportacion', "Autorizó la exportación del lote {$cosecha->codigo_trazabilidad}.");
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
 
-        return response()->json(['message' => 'Exportación autorizada.', 'inventario' => $cosecha->inventario->fresh()]);
+        DB::transaction(function () use ($cosecha, $request) {
+            $cosecha->inventario->update([
+                'estado' => 'exportado',
+                'cantidad_disponible' => 0,
+                'fecha_actualizacion' => now(config('app.zona_local'))->toDateString(),
+            ]);
+            Exportacion::updateOrCreate(['cosecha_id' => $cosecha->id], $request->only([
+                'pais_destino', 'ciudad_destino', 'comprador', 'medio_transporte',
+                'numero_guia', 'enlace_seguimiento', 'lat_destino', 'lng_destino',
+            ]));
+        });
+
+        Auditoria::registrar($request->user()->id, null, 'autorizar_exportacion', "Autorizó la exportación del lote {$cosecha->codigo_trazabilidad} a {$request->ciudad_destino}, {$request->pais_destino}.");
+
+        return response()->json([
+            'message' => 'Exportación autorizada.',
+            'inventario' => $cosecha->inventario->fresh(),
+            'exportacion' => $cosecha->exportacion()->first(),
+        ]);
     }
 
     /**
@@ -536,6 +586,7 @@ class AdministradorController extends Controller
             })
             ->with([
                 'parcela.productor',
+                'exportacion',
                 'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id'),
             ])
             ->orderByDesc('id')
@@ -563,6 +614,9 @@ class AdministradorController extends Controller
                 new OA\Property(property: 'estado', type: 'string', enum: ['listo_transporte', 'en_transito', 'en_aduana', 'entregado']),
                 new OA\Property(property: 'fecha', type: 'string', format: 'date'),
                 new OA\Property(property: 'nota', type: 'string', nullable: true),
+                new OA\Property(property: 'lugar', type: 'string', nullable: true, example: 'Puerto de Arica, Chile'),
+                new OA\Property(property: 'lat', type: 'number', nullable: true, description: 'Punto GPS del lote en esta etapa'),
+                new OA\Property(property: 'lng', type: 'number', nullable: true),
             ]
         )),
         responses: [
@@ -585,6 +639,10 @@ class AdministradorController extends Controller
             'estado' => 'required|in:listo_transporte,en_transito,en_aduana,entregado',
             'fecha' => 'required|date',
             'nota' => 'nullable|string|max:255',
+            // donde estaba el lote en esta etapa (lo toma el GPS del celular o se marca en el mapa)
+            'lugar' => 'nullable|string|max:150',
+            'lat' => 'nullable|numeric|between:-90,90|required_with:lng',
+            'lng' => 'nullable|numeric|between:-180,180|required_with:lat',
         ]);
 
         if ($validator->fails()) {
@@ -599,10 +657,14 @@ class AdministradorController extends Controller
             'estado' => $request->estado,
             'fecha' => $request->fecha,
             'nota' => $request->nota,
+            'lugar' => $request->lugar,
+            'lat' => $request->lat,
+            'lng' => $request->lng,
             'created_at' => now(),
         ]);
 
-        Auditoria::registrar($request->user()->id, null, 'agregar_estado_envio', "Actualizó el envío del lote {$cosecha->codigo_trazabilidad} a \"{$request->estado}\".");
+        $donde = $request->lugar ? " en {$request->lugar}" : '';
+        Auditoria::registrar($request->user()->id, null, 'agregar_estado_envio', "Actualizó el envío del lote {$cosecha->codigo_trazabilidad} a \"{$request->estado}\"{$donde}.");
 
         return response()->json(['message' => 'Estado de envío agregado.', 'envio' => $envio], 201);
     }

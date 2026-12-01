@@ -9,15 +9,29 @@
       toggle-color="brown-7"
       color="white"
       text-color="brown-8"
-      class="q-mb-xs modo-toggle"
+      class="q-mb-sm modo-toggle"
       :options="[
         { label: 'Marcar ubicación', value: 'punto', icon: 'place' },
         { label: 'Dibujar el borde', value: 'borde', icon: 'pentagon' }
       ]"
     />
-    <div ref="mapEl" class="map-picker"></div>
+    <!-- El mismo mapa de todo el sistema (diseño de AutoMaster): buscador de
+         lugares, tipo de mapa, "mi ubicación" en tiempo real y el boton para
+         marcar la parcela donde uno esta parado -->
+    <MapaCafe
+      ref="mapaCafe"
+      height="320px"
+      buscador
+      gps-al-inicio
+      texto-marcar-aqui="Marcar mi parcela aquí"
+      :centro="centroInicial"
+      :zoom="zoomInicial"
+      @listo="alEstarListo"
+      @resultado="r => modo === 'punto' && ubicarMarcador(r.lat, r.lng)"
+      @marcar-aqui="p => ubicarMarcador(p.lat, p.lng)"
+    />
     <div class="text-caption text-grey-7 q-mt-xs">
-      <template v-if="modo === 'punto'">Haz clic en el mapa para marcar la ubicación exacta de la parcela.</template>
+      <template v-if="modo === 'punto'">Busca el lugar, toca "Marcar mi parcela aquí" si estás en ella, o haz clic en el mapa para marcar la ubicación exacta.</template>
       <template v-else>Haz clic en cada esquina del terreno, en orden, para dibujar su borde (mínimo 3 puntos).</template>
     </div>
     <div v-if="modo === 'borde' || puntos.length" class="row items-center q-gutter-xs q-mt-xs">
@@ -33,23 +47,11 @@
 </template>
 
 <script setup>
-import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
-import markerIcon from 'leaflet/dist/images/marker-icon.png'
-import markerShadow from 'leaflet/dist/images/marker-shadow.png'
+import MapaCafe from '@/components/mapa/MapaCafe.vue'
 import { areaHectareas, centro, formatoHa } from '@/utils/geo'
-import { agregarFondo, areaParcela, lineaBorde, COLOR_BORDE } from '@/utils/capasMapa'
-
-// El icono por defecto de Leaflet no carga bien con bundlers tipo Vite,
-// hay que reasignarlo manualmente a las imagenes importadas.
-delete L.Icon.Default.prototype._getIconUrl
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: markerIcon2x,
-  iconUrl: markerIcon,
-  shadowUrl: markerShadow
-})
+import { areaParcela, lineaBorde, iconoPin, COLOR_BORDE } from '@/utils/capasMapa'
 
 const props = defineProps({
   modelValue: { type: String, default: '' }, // "lat, lng"
@@ -57,7 +59,6 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue', 'update:poligono'])
 
-const mapEl = ref(null)
 const modo = ref('punto')
 const puntos = ref(Array.isArray(props.poligono) ? props.poligono.map(p => [Number(p[0]), Number(p[1])]) : [])
 let map = null
@@ -73,12 +74,22 @@ function parseCoords (texto) {
   return null
 }
 
-function ubicarMarcador (lat, lng) {
+// Si la parcela ya tiene ubicacion se abre ahi; si no, en los Yungas de La Paz
+const inicial = parseCoords(props.modelValue) || centro(puntos.value)
+const centroInicial = inicial ? [inicial.lat, inicial.lng] : [-16.0, -67.6]
+const zoomInicial = inicial ? 16 : 8
+
+function ponerPin (lat, lng) {
   if (marker) {
     marker.setLatLng([lat, lng])
   } else {
-    marker = L.marker([lat, lng]).addTo(map)
+    marker = L.marker([lat, lng], { icon: iconoPin, title: 'Parcela' }).addTo(map)
   }
+}
+
+function ubicarMarcador (lat, lng) {
+  if (!map) return
+  ponerPin(lat, lng)
   emit('update:modelValue', `${lat.toFixed(6)}, ${lng.toFixed(6)}`)
 }
 
@@ -119,18 +130,10 @@ function borrarBorde () {
   avisarBorde()
 }
 
-onMounted(() => {
-  const coords = parseCoords(props.modelValue) || centro(puntos.value) || { lat: -17.3895, lng: -66.1568 } // Cochabamba, centro por defecto
-
-  map = L.map(mapEl.value).setView([coords.lat, coords.lng], 13)
-
-  // Foto satelital por defecto (se ve el cafetal para dibujar su borde),
-  // con boton para cambiar al mapa de calles
-  agregarFondo(map)
-
-  if (parseCoords(props.modelValue)) {
-    marker = L.marker([coords.lat, coords.lng]).addTo(map)
-  }
+function alEstarListo (mapa) {
+  map = mapa
+  const coords = parseCoords(props.modelValue)
+  if (coords) ponerPin(coords.lat, coords.lng)
   if (puntos.value.length >= 3) {
     dibujarBorde()
     map.fitBounds(capaBorde.getBounds(), { padding: [20, 20], maxZoom: 18 })
@@ -146,21 +149,16 @@ onMounted(() => {
     }
   })
 
-  // el mapa a veces nace con tamaño incorrecto dentro de un q-dialog, o se
-  // dibujan mal algunas esquinas si la pantalla todavia esta animando su
-  // entrada. Se refuerza con varios redibujados forzados al toque.
+  // el mapa a veces nace con tamaño incorrecto dentro de un q-dialog: se
+  // refuerza con un par de redibujados forzados al toque.
   setTimeout(() => map && map.invalidateSize(), 200)
   setTimeout(() => map && map.invalidateSize(), 500)
-})
+}
 
 watch(() => props.modelValue, (nuevo) => {
   const coords = parseCoords(nuevo)
   if (!coords || !map) return
-  if (marker) {
-    marker.setLatLng([coords.lat, coords.lng])
-  } else {
-    marker = L.marker([coords.lat, coords.lng]).addTo(map)
-  }
+  ponerPin(coords.lat, coords.lng)
   // Si la ubicacion se escribio a mano (o con "mi ubicacion") y queda fuera
   // de lo que se ve, el mapa se mueve hasta alli para poder dibujar el borde
   if (!map.getBounds().contains([coords.lat, coords.lng])) {
@@ -169,19 +167,14 @@ watch(() => props.modelValue, (nuevo) => {
 })
 
 onBeforeUnmount(() => {
-  if (map) map.remove()
+  map = null
+  marker = null
 })
 </script>
 
 <style scoped>
-.map-picker {
-  height: 220px;
-  width: 100%;
-  border-radius: 8px;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-}
 .modo-toggle {
   border: 1px solid rgba(139, 69, 19, 0.35);
-  border-radius: 8px;
+  border-radius: 12px;
 }
 </style>

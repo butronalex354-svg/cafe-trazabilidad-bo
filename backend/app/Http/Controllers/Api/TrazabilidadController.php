@@ -35,6 +35,7 @@ class TrazabilidadController extends Controller
                 'controlesCalidad',
                 'verificacion',
                 'inventario',
+                'exportacion',
                 'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id'),
             ])
             ->where('codigo_trazabilidad', $codigo)
@@ -43,6 +44,10 @@ class TrazabilidadController extends Controller
         if (! $cosecha) {
             return response()->json(['message' => 'No se encontró ningún lote con ese código.'], 404);
         }
+
+        // La pagina es publica: el destino y la ruta se muestran, pero no el
+        // nombre de la empresa que compra (dato comercial del exportador).
+        $cosecha->exportacion?->makeHidden(['comprador']);
 
         return response()->json($cosecha);
     }

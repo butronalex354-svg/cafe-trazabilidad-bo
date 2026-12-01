@@ -1,7 +1,11 @@
 <template>
   <div v-if="coords" class="map-view-wrap" :class="{ 'map-view-wrap--fill': fill }">
     <div class="map-view-col">
-      <div ref="mapEl" class="map-view-el" :style="{ height: height + 'px' }"></div>
+      <!-- El mismo mapa de todo el sistema (diseño de AutoMaster): tipo de mapa,
+           "mi ubicación" en tiempo real y el pin de la parcela -->
+      <div ref="mapEl" class="map-view-el">
+        <MapaCafe :height="altura + 'px'" :centro="[coords.lat, coords.lng]" :zoom="15" :rueda-zoom="false" :idioma="idioma" @listo="alEstarListo" />
+      </div>
       <div v-if="leyenda" class="map-view-leyenda">
         <span class="muestra" :class="tieneBorde ? 'muestra--borde' : 'muestra--aprox'"></span>
         {{ leyenda }}
@@ -11,34 +15,28 @@
 </template>
 
 <script setup>
-import { onMounted, onBeforeUnmount, ref, computed } from 'vue'
+import { onBeforeUnmount, ref, computed } from 'vue'
 import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
-import markerIcon from 'leaflet/dist/images/marker-icon.png'
-import markerShadow from 'leaflet/dist/images/marker-shadow.png'
+import MapaCafe from '@/components/mapa/MapaCafe.vue'
 import { bordeValido, areaHectareas, centro, formatoHa } from '@/utils/geo'
-import { agregarFondo, areaParcela, areaAproximada } from '@/utils/capasMapa'
-
-delete L.Icon.Default.prototype._getIconUrl
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: markerIcon2x,
-  iconUrl: markerIcon,
-  shadowUrl: markerShadow
-})
+import { areaParcela, areaAproximada, iconoPin, escapar } from '@/utils/capasMapa'
 
 const props = defineProps({
   ubicacion: { type: String, default: '' },
   etiqueta: { type: String, default: '' },
-  height: { type: Number, default: 140 },
+  height: { type: Number, default: 240 },
   fill: { type: Boolean, default: false }, // ocupar todo el ancho de su columna, en vez de un recuadro centrado chico
   poligono: { type: Array, default: null }, // borde dibujado de la parcela: [[lat, lng], ...]
-  hectareas: { type: [Number, String], default: null } // tamaño registrado, para el area aproximada si no hay borde
+  hectareas: { type: [Number, String], default: null }, // tamaño registrado, para el area aproximada si no hay borde
+  idioma: { type: String, default: 'es' } // la pagina publica del QR puede estar en ingles
 })
 
 const mapEl = ref(null)
 let map = null
 let resizeObserver = null
+
+// Los controles del mapa (tipo de mapa, mi ubicación) necesitan algo de alto
+const altura = computed(() => Math.max(props.height, 240))
 
 const tieneBorde = computed(() => bordeValido(props.poligono))
 
@@ -58,24 +56,18 @@ const hectareasRegistradas = computed(() => {
 })
 
 const leyenda = computed(() => {
-  if (tieneBorde.value) return `Área de la parcela marcada en el mapa (${formatoHa(areaHectareas(props.poligono))} ha)`
-  if (hectareasRegistradas.value) return `Área aproximada según el tamaño registrado (${formatoHa(hectareasRegistradas.value)} ha)`
+  const en = props.idioma === 'en'
+  if (tieneBorde.value) return en ? `Farm area outlined on the map (${formatoHa(areaHectareas(props.poligono))} ha)` : `Área de la parcela marcada en el mapa (${formatoHa(areaHectareas(props.poligono))} ha)`
+  if (hectareasRegistradas.value) return en ? `Approximate area from the registered size (${formatoHa(hectareasRegistradas.value)} ha)` : `Área aproximada según el tamaño registrado (${formatoHa(hectareasRegistradas.value)} ha)`
   return ''
 })
 
-onMounted(() => {
-  if (!coords.value) return
+function alEstarListo (mapa) {
+  map = mapa
 
-  // Mapa de solo vista: se puede mover/zoomear con los botones, pero no
-  // dispara nada al hacer clic (esa interacción es solo del selector de edición).
-  map = L.map(mapEl.value, { scrollWheelZoom: false }).setView([coords.value.lat, coords.value.lng], 15)
-
-  // Foto satelital por defecto, con boton para cambiar al mapa de calles
-  agregarFondo(map)
-
-  L.marker([coords.value.lat, coords.value.lng])
+  L.marker([coords.value.lat, coords.value.lng], { icon: iconoPin, title: props.etiqueta || 'Parcela' })
     .addTo(map)
-    .bindPopup(`<b>${props.etiqueta || 'Parcela'}</b><br>${props.ubicacion || ''}`)
+    .bindPopup(`<b>${escapar(props.etiqueta || 'Parcela')}</b><br>${escapar(props.ubicacion || '')}`)
 
   // Area de la parcela: el borde dibujado por el productor (linea continua)
   // o, si no lo dibujo, un circulo aproximado con las hectareas registradas
@@ -95,20 +87,15 @@ onMounted(() => {
 
   // El bug clasico de Leaflet dentro de un panel con transicion (q-expansion-item):
   // el mapa nace midiendo su contenedor ANTES de que termine de abrirse, y se
-  // queda pegado en una esquina. Un solo setTimeout no siempre alcanza, asi que
-  // se observa el tamaño real del contenedor y se corrige cada vez que cambia.
+  // queda pegado en una esquina. Se observa el tamaño real del contenedor y se
+  // corrige el encuadre cada vez que cambia.
   resizeObserver = new ResizeObserver(redibujar)
   resizeObserver.observe(mapEl.value)
   // Desde que la persona toca, arrastra o acerca el mapa, ya no se re-encuadra solo
   for (const ev of ['mousedown', 'touchstart', 'wheel']) mapEl.value.addEventListener(ev, marcarInteraccion, { passive: true })
-
-  // Ademas: si la pagina tiene una animacion de entrada (transform) al
-  // cargar, Leaflet puede dibujar mal algunos "tiles" de las esquinas
-  // aunque el contenedor no haya cambiado de tamaño (el ResizeObserver no
-  // detecta eso). Se refuerza con un par de redibujados forzados al toque.
   setTimeout(redibujar, 300)
   setTimeout(redibujar, 800)
-})
+}
 
 // Encuadra el area de la parcela. Si el mapa se creo dentro de un panel que
 // todavia se estaba abriendo (tamaño 0), el primer encuadre sale mal; por eso
@@ -130,7 +117,7 @@ function marcarInteraccion () { usuarioMovio = true }
 
 onBeforeUnmount(() => {
   if (resizeObserver) resizeObserver.disconnect()
-  if (map) map.remove()
+  map = null
 })
 </script>
 
@@ -146,11 +133,7 @@ onBeforeUnmount(() => {
 }
 .map-view-el {
   width: 100%;
-  max-width: 340px;
-  border-radius: 20px;
-  border: 3px solid rgba(224, 168, 74, 0.4);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-  overflow: hidden;
+  max-width: 420px;
 }
 .map-view-wrap--fill .map-view-el {
   max-width: none;
