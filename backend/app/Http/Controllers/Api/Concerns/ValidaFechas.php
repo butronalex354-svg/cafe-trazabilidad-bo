@@ -49,7 +49,7 @@ trait ValidaFechas
     protected function respuestaInvalida($validator): JsonResponse
     {
         return response()->json([
-            'message' => $validator->errors()->first('fecha') ?: 'Datos invalidos.',
+            'message' => $validator->errors()->first(),
             'errors' => $validator->errors(),
         ], 422);
     }

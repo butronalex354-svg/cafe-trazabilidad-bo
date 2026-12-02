@@ -21,6 +21,8 @@ class EtapaProcesamientoController extends Controller
             'cosecha_id' => 'required|integer',
             'etapa' => 'required|in:' . implode(',', EtapaProcesamiento::ORDEN_ETAPAS),
             'fecha' => $this->reglaFechaPasada(),
+            // RF11: cuanto duro la etapa, en horas (ej. 24; el secado puede ser 240)
+            'duracion_horas' => 'nullable|numeric|min:0.5|max:2000',
             'responsable' => 'required|string|max:150',
             'observaciones' => 'nullable|string|max:1000',
         ];
@@ -75,6 +77,7 @@ class EtapaProcesamientoController extends Controller
                 new OA\Property(property: 'cosecha_id', type: 'integer'),
                 new OA\Property(property: 'etapa', type: 'string'),
                 new OA\Property(property: 'fecha', type: 'string', format: 'date'),
+                new OA\Property(property: 'duracion_horas', type: 'number', nullable: true, description: 'Cuánto duró la etapa, en horas'),
                 new OA\Property(property: 'responsable', type: 'string'),
                 new OA\Property(property: 'observaciones', type: 'string', nullable: true),
             ]
@@ -102,7 +105,7 @@ class EtapaProcesamientoController extends Controller
         }
 
         $etapa = EtapaProcesamiento::create($request->only([
-            'cosecha_id', 'etapa', 'fecha', 'responsable', 'observaciones',
+            'cosecha_id', 'etapa', 'fecha', 'duracion_horas', 'responsable', 'observaciones',
         ]));
 
         return response()->json($etapa, 201);
@@ -148,7 +151,7 @@ class EtapaProcesamientoController extends Controller
         }
 
         $etapa->update($request->only([
-            'cosecha_id', 'etapa', 'fecha', 'responsable', 'observaciones',
+            'cosecha_id', 'etapa', 'fecha', 'duracion_horas', 'responsable', 'observaciones',
         ]));
 
         return response()->json($etapa);

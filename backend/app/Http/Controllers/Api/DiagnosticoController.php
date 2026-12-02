@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Alerta;
 use App\Models\Diagnostico;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -85,7 +86,7 @@ class DiagnosticoController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }
@@ -135,24 +136,29 @@ class DiagnosticoController extends Controller
         $ruta = $archivoFoto->store('diagnosticos', 'public');
         $imagenUrl = Storage::url($ruta);
 
-        $diagnostico = Diagnostico::create([
-            'parcela_id' => $parcela->id,
-            'imagen_url' => $imagenUrl,
-            'fecha' => now(config('app.zona_local'))->toDateString(),
-            'resultado' => $resultado,
-            'confianza' => $confianza,
-        ]);
-
-        // RF09: si el diagnostico detecto plaga o enfermedad, se genera una alerta automatica.
-        if ($resultado !== 'sana') {
-            Alerta::create([
-                'diagnostico_id' => $diagnostico->id,
-                'productor_id' => $productor->id,
-                'mensaje' => "Se detectó posible {$resultado} en la parcela \"{$parcela->nombre_parcela}\" (confianza {$confianza}%). Revisa el cultivo cuanto antes.",
+        // Transaccion: el diagnostico y su alerta se guardan juntos.
+        $diagnostico = DB::transaction(function () use ($parcela, $productor, $imagenUrl, $resultado, $confianza) {
+            $diagnostico = Diagnostico::create([
+                'parcela_id' => $parcela->id,
+                'imagen_url' => $imagenUrl,
                 'fecha' => now(config('app.zona_local'))->toDateString(),
-                'leida' => false,
+                'resultado' => $resultado,
+                'confianza' => $confianza,
             ]);
-        }
+
+            // RF09: si el diagnostico detecto plaga o enfermedad, se genera una alerta automatica.
+            if ($resultado !== 'sana') {
+                Alerta::create([
+                    'diagnostico_id' => $diagnostico->id,
+                    'productor_id' => $productor->id,
+                    'mensaje' => "Se detectó posible {$resultado} en la parcela \"{$parcela->nombre_parcela}\" (confianza {$confianza}%). Revisa el cultivo cuanto antes.",
+                    'fecha' => now(config('app.zona_local'))->toDateString(),
+                    'leida' => false,
+                ]);
+            }
+
+            return $diagnostico;
+        });
 
         return response()->json($diagnostico, 201);
     }

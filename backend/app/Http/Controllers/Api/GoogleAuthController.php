@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Productor;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Facades\Socialite;
 use OpenApi\Attributes as OA;
@@ -77,18 +78,23 @@ class GoogleAuthController extends Controller
             // Cuenta nueva: mismo flujo que el registro normal (RF25), solo
             // que los datos personales (CI, telefono, direccion) quedan
             // vacios -- el productor los completa despues en su perfil.
-            $usuario = User::create([
-                'nombre' => $googleUser->getName() ?: $googleUser->getEmail(),
-                'email' => $googleUser->getEmail(),
-                'google_id' => $googleUser->getId(),
-                'rol' => 'productor',
-                'estado' => 'pendiente',
-            ]);
+            // Transaccion: cuenta y registro de productor juntos (todo o nada)
+            $usuario = DB::transaction(function () use ($googleUser) {
+                $usuario = User::create([
+                    'nombre' => $googleUser->getName() ?: $googleUser->getEmail(),
+                    'email' => $googleUser->getEmail(),
+                    'google_id' => $googleUser->getId(),
+                    'rol' => 'productor',
+                    'estado' => 'pendiente',
+                ]);
 
-            Productor::create([
-                'usuario_id' => $usuario->id,
-                'nombre_completo' => $usuario->nombre,
-            ]);
+                Productor::create([
+                    'usuario_id' => $usuario->id,
+                    'nombre_completo' => $usuario->nombre,
+                ]);
+
+                return $usuario;
+            });
         }
 
         if ($usuario->estado !== 'aprobado') {

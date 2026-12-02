@@ -15,6 +15,7 @@ class EtapaProcesamiento extends Model
         'cosecha_id',
         'etapa',
         'fecha',
+        'duracion_horas',
         'responsable',
         'observaciones',
     ];

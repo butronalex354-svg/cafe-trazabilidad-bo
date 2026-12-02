@@ -1,5 +1,7 @@
 # Diagrama de mi Sistema de Café Boliviano
 
+> Diagramas actualizados el **02/12/2026** a partir de la base real del sistema (las migraciones de `backend/database/migrations`). Cómo se generan: [fuente_diagramas/README.md](fuente_diagramas/README.md).
+
 ## Diagrama por cada Módulo
 
 ![Módulo Transversal - Usuarios](imagenes_diagramas/Modulo_Transversal.png)

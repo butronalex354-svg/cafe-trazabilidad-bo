@@ -168,6 +168,13 @@
                     <q-item-section avatar><q-icon name="key" color="brown-8" /></q-item-section>
                     <q-item-section>Contraseña temporal</q-item-section>
                   </q-item>
+                  <q-item clickable v-close-popup @click="cambiarRol(u)">
+                    <q-item-section avatar><q-icon name="manage_accounts" color="brown-8" /></q-item-section>
+                    <q-item-section>
+                      <q-item-label>Cambiar rol</q-item-label>
+                      <q-item-label caption>Ahora: {{ etiquetaRol(u.rol) }}</q-item-label>
+                    </q-item-section>
+                  </q-item>
                   <q-item v-if="u.estado === 'aprobado'" clickable v-close-popup @click="desactivar(u)">
                     <q-item-section avatar><q-icon name="block" color="negative" /></q-item-section>
                     <q-item-section class="text-negative">Desactivar</q-item-section>
@@ -429,6 +436,36 @@ function eliminar (u) {
       admin.cargarReportes()
     } catch (err) {
       $q.notify({ type: 'negative', message: mensajeDeError(err, 'No se pudo eliminar la cuenta.'), multiLine: true, timeout: 9000 })
+    }
+  })
+}
+
+// RF25: cambiar el rol de una cuenta. El servidor no deja cambiar el rol
+// propio ni el de un productor con parcelas (sus lotes quedarían sin dueño).
+function cambiarRol (u) {
+  $q.dialog({
+    title: 'Cambiar rol',
+    message: `¿Qué rol tendrá ${u.nombre}? Tendrá que volver a iniciar sesión para ver lo de su rol nuevo.`,
+    class: 'caja-tema',
+    options: {
+      type: 'radio',
+      model: u.rol,
+      items: [
+        { label: 'Productor', value: 'productor', color: 'brown-8' },
+        { label: 'Verificador', value: 'verificador', color: 'brown-8' },
+        { label: 'Administrador', value: 'administrador', color: 'brown-8' }
+      ]
+    },
+    cancel: { flat: true, label: 'Cancelar', color: 'grey-8', noCaps: true },
+    ok: { unelevated: true, label: 'Cambiar rol', color: 'brown-8', noCaps: true }
+  }).onOk(async rol => {
+    if (rol === u.rol) return
+    try {
+      const mensaje = await admin.cambiarRolUsuario(u.id, rol)
+      $q.notify({ type: 'positive', message: mensaje, multiLine: true, timeout: 7000 })
+      admin.cargarReportes()
+    } catch (err) {
+      $q.notify({ type: 'negative', message: mensajeDeError(err, 'No se pudo cambiar el rol.'), multiLine: true, timeout: 9000 })
     }
   })
 }

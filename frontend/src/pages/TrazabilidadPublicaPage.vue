@@ -77,6 +77,7 @@
                 :title="e.etapa"
                 :subtitle="formatearFecha(e.fecha)"
               >
+                <div v-if="e.duracion_horas">{{ t.duracion }}: {{ textoDuracion(e.duracion_horas, idioma) }}</div>
                 <div v-if="e.responsable">{{ t.responsable }}: {{ e.responsable }}</div>
                 <div v-if="e.observaciones">{{ e.observaciones }}</div>
               </q-timeline-entry>
@@ -183,6 +184,7 @@ import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
 import ListaVerMas from '@/components/ListaVerMas.vue'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import { aFecha } from '@/utils/fechas'
+import { textoDuracion } from '@/utils/duracion'
 
 const route = useRoute()
 const $q = useQuasar()
@@ -204,6 +206,7 @@ const TEXTOS = {
     procesamiento: 'Procesamiento',
     sinProcesamiento: 'Todavía no se registraron etapas de procesamiento para este lote.',
     responsable: 'Responsable',
+    duracion: 'Duración',
     exportacion: 'Exportación y seguimiento del envío',
     destino: 'Destino',
     medios: { barco: 'Barco', avion: 'Avión', camion: 'Camión' },
@@ -248,6 +251,7 @@ const TEXTOS = {
     procesamiento: 'Processing',
     sinProcesamiento: 'No processing stages have been recorded for this lot yet.',
     responsable: 'Responsible',
+    duracion: 'Duration',
     exportacion: 'Export and shipment tracking',
     destino: 'Destination',
     medios: { barco: 'Ship', avion: 'Air freight', camion: 'Truck' },

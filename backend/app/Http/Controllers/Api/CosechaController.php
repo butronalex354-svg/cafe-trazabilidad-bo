@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\Concerns\ValidaFechas;
 use App\Http\Controllers\Controller;
 use App\Models\Cosecha;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use OpenApi\Attributes as OA;
 
@@ -88,9 +89,11 @@ class CosechaController extends Controller
             ], 422);
         }
 
-        $cosecha = $parcela->cosechas()->create($validator->safe()->except('parcela_id') + [
+        // Transaccion: el lote y su entrada al inventario (que crea el modelo
+        // Cosecha al guardarse) quedan juntos o no queda ninguno.
+        $cosecha = DB::transaction(fn () => $parcela->cosechas()->create($validator->safe()->except('parcela_id') + [
             'parcela_id' => $parcela->id,
-        ]);
+        ]));
 
         return response()->json($cosecha, 201);
     }

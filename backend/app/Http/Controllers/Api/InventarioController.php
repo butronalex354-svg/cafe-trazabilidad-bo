@@ -98,7 +98,7 @@ class InventarioController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }
@@ -150,7 +150,7 @@ class InventarioController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }
@@ -210,7 +210,7 @@ class InventarioController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }

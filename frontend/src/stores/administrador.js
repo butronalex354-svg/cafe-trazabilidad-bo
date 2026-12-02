@@ -68,6 +68,13 @@ export const useAdministradorStore = defineStore('administrador', {
       await api.put(`/administrador/usuarios/${id}/password`, { password, password_admin: passwordAdmin })
     },
 
+    async cambiarRolUsuario (id, rol) {
+      const { data } = await api.put(`/administrador/usuarios/${id}/rol`, { rol })
+      const indice = this.usuarios.findIndex(u => u.id === id)
+      if (indice !== -1) this.usuarios[indice] = { ...this.usuarios[indice], ...data.usuario }
+      return data.message
+    },
+
     async eliminarUsuario (id) {
       await api.delete(`/administrador/usuarios/${id}`)
       this.usuarios = this.usuarios.filter(u => u.id !== id)

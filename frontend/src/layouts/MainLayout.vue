@@ -11,20 +11,34 @@
 
         <div v-if="auth.user" class="text-caption q-mr-md gt-xs">{{ auth.user.nombre }} · {{ auth.user.rol }}</div>
 
-        <!-- Notificaciones: por ahora solo muestra la lista, sin marcar leido/etc (eso es funcionalidad futura) -->
-        <q-btn flat dense round icon="notifications">
-          <q-badge v-if="notificaciones.length" color="red" floating>{{ notificaciones.length }}</q-badge>
-          <q-menu anchor="bottom right" self="top right">
-            <q-list style="min-width: 260px" class="caja-tema">
-              <q-item-label header>Notificaciones</q-item-label>
-              <q-item v-if="notificaciones.length === 0">
-                <q-item-section class="text-grey-7">No hay notificaciones nuevas.</q-item-section>
+        <!-- Notificaciones: lo que la persona tiene pendiente según su rol (GET /notificaciones) -->
+        <q-btn flat dense round icon="notifications" aria-label="Notificaciones" @click="cargarNotificaciones">
+          <q-badge v-if="totalNotificaciones" color="red" floating>{{ totalNotificaciones > 99 ? '99+' : totalNotificaciones }}</q-badge>
+          <q-tooltip>{{ totalNotificaciones ? `Tienes ${totalNotificaciones} ${totalNotificaciones === 1 ? 'aviso' : 'avisos'}` : 'Notificaciones' }}</q-tooltip>
+          <q-menu anchor="bottom right" self="top right" class="caja-tema menu-notificaciones" max-height="70vh">
+            <div class="notif-cabecera">
+              <div class="text-subtitle2 text-brown-9">Notificaciones</div>
+              <div class="text-caption text-grey-7">Lo que tienes pendiente</div>
+            </div>
+            <q-separator />
+            <q-list class="notif-lista">
+              <q-item v-if="!notificaciones.length">
+                <q-item-section avatar><q-icon name="notifications_none" color="grey-6" size="26px" /></q-item-section>
+                <q-item-section class="text-grey-7">Estás al día: no tienes nada pendiente.</q-item-section>
               </q-item>
-              <q-item v-for="(n, i) in notificaciones" :key="i" clickable v-close-popup>
-                <q-item-section avatar><q-icon :name="n.icono" color="brown-7" /></q-item-section>
+              <q-item v-for="(n, i) in notificaciones" :key="i" clickable v-close-popup class="notif-item" @click="irANotificacion(n)">
+                <q-item-section avatar>
+                  <q-avatar size="36px" :color="colorNotificacion(n.tipo)" text-color="white" :icon="n.icono" font-size="19px" />
+                </q-item-section>
                 <q-item-section>
-                  <q-item-label>{{ n.texto }}</q-item-label>
-                  <q-item-label caption>{{ n.cuando }}</q-item-label>
+                  <q-item-label class="text-weight-medium text-brown-9">{{ n.titulo }}</q-item-label>
+                  <q-item-label caption lines="2">{{ n.texto }}</q-item-label>
+                  <q-item-label caption class="text-grey-6">{{ cuandoNotificacion(n) }}</q-item-label>
+                </q-item-section>
+              </q-item>
+              <q-item v-if="totalNotificaciones > notificaciones.length" dense>
+                <q-item-section class="text-caption text-grey-7 text-center">
+                  y {{ totalNotificaciones - notificaciones.length }} más…
                 </q-item-section>
               </q-item>
             </q-list>
@@ -360,10 +374,69 @@ const atajosBarra = computed(() => ({
   administrador: ['/administrador', '/administrador/buscar', '/administrador/reclamos', '/administrador/exportacion']
 }[auth.rol] || itemsMenu.value.slice(0, 4).map(i => i.ruta)))
 
-const notificaciones = ref([
-  // Placeholder de ejemplo: cuando existan modulos reales de Calidad/Alertas,
-  // esto se llenara desde el backend en vez de estar escrito a mano aqui.
-])
+// --- Campana de notificaciones (datos reales del backend) ---
+// Productor: alertas sin leer y lo que decidió el verificador.
+// Verificador: lotes esperando revisión. Administrador: cuentas por
+// aprobar, reclamos, lotes para exportar y copia de seguridad atrasada.
+// Se actualiza al entrar, al cambiar de pantalla y cada minuto.
+const notificaciones = ref([])
+const totalNotificaciones = ref(0)
+let temporizadorNotificaciones = null
+
+async function cargarNotificaciones () {
+  if (!auth.user || auth.user.debe_cambiar_password) return
+  try {
+    const { data } = await api.get('/notificaciones')
+    notificaciones.value = data.items || []
+    totalNotificaciones.value = data.total || 0
+  } catch {
+    // sin conexión: se queda con lo último que cargó
+  }
+}
+
+function irANotificacion (n) {
+  if (n.ruta) router.push(n.ruta)
+}
+
+const COLORES_NOTIFICACION = {
+  alerta_plaga: 'negative',
+  alerta_stock: 'orange-8',
+  alerta_suelo: 'brown-6',
+  verificacion_verificado: 'positive',
+  verificacion_observado: 'amber-8',
+  verificacion_rechazado: 'negative',
+  solicitud_pendiente: 'blue-7',
+  cuenta_pendiente: 'primary',
+  reclamo_pendiente: 'deep-orange-7',
+  lote_para_exportar: 'teal-7',
+  copia_atrasada: 'indigo-6'
+}
+const colorNotificacion = tipo => COLORES_NOTIFICACION[tipo] || 'brown-7'
+
+// "hace 5 min" · "hace 3 h" · "hoy" · "ayer" · "28/11/2026" (hora de Bolivia)
+function cuandoNotificacion (n) {
+  if (!n.fecha) return ''
+  const f = new Date(n.fecha)
+  const dia = d => d.toLocaleDateString('en-CA', { timeZone: 'America/La_Paz' })
+  const ahora = new Date()
+  const ayer = new Date(ahora.getTime() - 24 * 3600 * 1000)
+  if (!n.solo_dia) {
+    const minutos = Math.floor((ahora - f) / 60000)
+    if (minutos < 1) return 'ahora'
+    if (minutos < 60) return `hace ${minutos} min`
+    if (minutos < 24 * 60) return `hace ${Math.floor(minutos / 60)} h`
+  }
+  if (dia(f) === dia(ahora)) return 'hoy'
+  if (dia(f) === dia(ayer)) return 'ayer'
+  return f.toLocaleDateString('es-BO', { timeZone: 'America/La_Paz', day: '2-digit', month: '2-digit', year: 'numeric' })
+}
+
+onMounted(() => {
+  cargarNotificaciones()
+  temporizadorNotificaciones = setInterval(cargarNotificaciones, 60000)
+})
+onBeforeUnmount(() => clearInterval(temporizadorNotificaciones))
+watch(() => route.fullPath, () => cargarNotificaciones())
 
 // Carga el conteo real de alertas no leidas para el globito del menu
 // (Modulo 4 - Calidad, RF09), apenas entra el productor al sistema.
@@ -617,6 +690,18 @@ const ayudaRol = computed(() => ayudaPorRol[auth.rol] || [])
 }
 @media (prefers-reduced-motion: reduce) {
   .punto-falta { animation: none; }
+}
+
+.notif-cabecera {
+  padding: 12px 16px 10px;
+}
+.notif-lista {
+  width: 360px;
+  max-width: 92vw;
+}
+.notif-item {
+  border-radius: 12px;
+  margin: 2px 6px;
 }
 
 .brand-logo-header {

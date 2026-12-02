@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\DiagnosticoController;
 use App\Http\Controllers\Api\EtapaProcesamientoController;
 use App\Http\Controllers\Api\GoogleAuthController;
 use App\Http\Controllers\Api\InventarioController;
+use App\Http\Controllers\Api\NotificacionController;
 use App\Http\Controllers\Api\ObservacionController;
 use App\Http\Controllers\Api\ParcelaController;
 use App\Http\Controllers\Api\ProductorController;
@@ -46,6 +47,7 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
     Route::put('/me/preferencias', [AuthController::class, 'actualizarPreferencias']);
     Route::put('/me/password', [AuthController::class, 'cambiarPassword']);
     Route::get('/me/resumen', [AjustesController::class, 'resumen']);
+    Route::get('/notificaciones', [NotificacionController::class, 'index']);
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/configuracion', [ConfiguracionController::class, 'mostrar']);
     Route::get('/catalogos/variedades-cafe', [CatalogoController::class, 'variedadesCafe']);
@@ -109,6 +111,7 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         // no se puede probar muchas seguidas si alguien encuentra la sesion abierta.
         Route::put('/administrador/usuarios/{id}/password', [AdministradorController::class, 'restablecerPassword'])->middleware('throttle:6,1');
         Route::delete('/administrador/usuarios/{id}', [AdministradorController::class, 'eliminarUsuario']);
+        Route::put('/administrador/usuarios/{id}/rol', [AdministradorController::class, 'cambiarRol']);
         Route::get('/administrador/reportes', [AdministradorController::class, 'reportes']);
         Route::get('/administrador/auditoria', [AdministradorController::class, 'auditoria']);
         // Archivo: todo lo hecho en un dia/mes/año, y la copia de seguridad completa (pide la contraseña del admin)

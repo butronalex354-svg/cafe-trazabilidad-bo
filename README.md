@@ -22,11 +22,11 @@ Documento completo del proyecto: [docs/requerimientos funcionales y no funcional
 | 1. Producción | Registro de productores, parcelas (con mapa) y cosechas con código de trazabilidad único por lote |
 | 2. Monitoreo | Clima real por parcela (API Open-Meteo) y observaciones del cultivo con fotos |
 | 3. Calidad | Diagnóstico de plagas/enfermedades con IA (ej. roya), alertas y control de calidad del lote |
-| 4. Procesamiento | Etapas de post-cosecha: despulpado, fermentación, lavado, secado, tostado, envasado y embalaje |
+| 4. Procesamiento | Etapas de post-cosecha (despulpado, fermentación, lavado, secado, tostado, envasado y embalaje) con fecha, duración y responsable |
 | 5. Inventario | Café disponible por lote y por estado (en proceso, terminado, exportado) |
 | 6. Verificación | El verificador revisa cada lote y lo marca como Pendiente, Observado, Verificado o Rechazado |
-| 7. Exportación | QR público por lote, historial completo, contacto por WhatsApp, certificado PDF y reclamos |
-| Transversal | Autenticación y roles, aprobación de cuentas, búsqueda de lotes, reportes y auditoría |
+| 7. Exportación | Autorización de exportación a otros países, seguimiento del envío con mapa y GPS, QR público por lote (español/inglés), contacto por WhatsApp, certificado PDF y reclamos |
+| Transversal | Autenticación y roles, aprobación de cuentas y cambio de rol, notificaciones, ajustes de la cuenta, búsqueda de lotes, reportes, archivo por fechas (Excel/PDF), copia de seguridad y auditoría con detalle de cambios |
 
 ---
 
@@ -36,7 +36,7 @@ Documento completo del proyecto: [docs/requerimientos funcionales y no funcional
 |---|---|
 | **Productor** | Registra parcelas, cosechas, monitoreo, procesamiento, calidad e inventario |
 | **Verificador** | Revisa las evidencias de cada lote y lo aprueba, lo observa o lo rechaza |
-| **Administrador** | Aprueba cuentas, gestiona usuarios y reclamos, autoriza la exportación, ve reportes y auditoría |
+| **Administrador** | Aprueba cuentas, gestiona usuarios y sus roles, atiende reclamos, autoriza la exportación y registra el envío, ve reportes, archivo y auditoría |
 | **Comprador** | Sin cuenta: escanea el QR, ve el historial del lote, contacta al productor y registra reclamos |
 
 Cada rol solo puede usar sus propias rutas de la API (guardia central `rol:` en `backend/routes/api.php`). Si el administrador desactiva una cuenta, su sesión se cierra en la siguiente petición.
@@ -118,12 +118,19 @@ cd backend
 php artisan test
 ```
 
+Son pruebas de funcionalidad (PHPUnit) sobre los módulos reales: autenticación y roles, producción, fechas, IA, verificación, exportación, auditoría, archivo, ajustes, notificaciones, etc. Usan la base `cafe_trazabilidad_test` y la crean desde cero con las migraciones.
+
 ### Notas
 
 - Si cambias el puerto del backend, agrégalo también en la política de seguridad (CSP) de `frontend/index.html`, en `connect-src` e `img-src`. Si no, el navegador bloquea las peticiones.
 - El login con Google necesita `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` (Google Cloud Console) en `backend/.env`. Sin ellos, el resto del sistema funciona igual.
 - Las sesiones duran 7 días (`SANCTUM_TOKEN_EXPIRATION`, en minutos).
-- **Respaldo de la base:** `php artisan respaldo:bd` guarda una copia en `backend/storage/app/respaldos` y conserva las últimas 14. Se hace sola todos los días a las 2:00 mientras corra `php artisan schedule:work`. En Windows con XAMPP, pon en `.env`: `MYSQLDUMP_PATH=C:/xampp2/mysql/bin/mysqldump.exe`.
+- **Respaldo de la base**, de dos formas:
+  - **Desde la pantalla:** Administrador → **Archivo** → "Descargar copia completa" (.sql). Pide la contraseña del administrador y queda en la auditoría. Funciona también en Railway, porque no necesita `mysqldump`.
+  - **Automático:** `php artisan respaldo:bd` guarda una copia en `backend/storage/app/respaldos` y conserva las últimas 14. Se hace sola todos los días a las 2:00 mientras corra `php artisan schedule:work`. En Windows con XAMPP, pon en `.env`: `MYSQLDUMP_PATH=C:/xampp2/mysql/bin/mysqldump.exe`.
+  - **Para restaurar:** importa el archivo `.sql` en una base vacía (phpMyAdmin → Importar, o `mysql cafe_trazabilidad < copia.sql`).
+- **Idioma:** los mensajes de error de la API salen en español (`backend/lang/es`, `APP_LOCALE=es`).
+- **Si olvidas la contraseña del administrador:** `php artisan admin:recuperar correo@dominio` le pone una contraseña temporal desde el servidor.
 
 ---
 
@@ -180,5 +187,6 @@ cafe-trazabilidad-bo/
 └── docs/                   # Documentación del proyecto
     ├── requerimientos funcionales y no funcionales.md
     ├── Diagrama_ER_Completo.png, Diagrama_BD_Fisico.png, Diagrama_Flujo_Maestro.png
-    └── imagenes_diagramas/ # Diagramas por módulo
+    ├── imagenes_diagramas/ # Diagramas por módulo
+    └── fuente_diagramas/   # Script que genera los diagramas desde la base real
 ```

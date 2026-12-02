@@ -34,6 +34,7 @@ class AuditoriaLegible
         'cosecha_id' => 'Lote',
         'etapa' => 'Etapa',
         'fecha' => 'Fecha',
+        'duracion_horas' => 'Duración (horas)',
         'variedad_cafe' => 'Variedad',
         'cantidad' => 'Cantidad (kg)',
         'rendimiento_kg_ha' => 'Rendimiento (kg/ha)',
@@ -101,7 +102,7 @@ class AuditoriaLegible
     /** Filtro "Tipo" de la pantalla de Auditoria. */
     public const TIPOS = [
         'cuentas' => ['crear_usuario', 'aprobar_usuario', 'rechazar_usuario', 'desactivar_usuario', 'reactivar_usuario',
-            'restablecer_password', 'recuperar_admin', 'crear_password_propia', 'eliminar_usuario', 'editar_cuenta'],
+            'restablecer_password', 'recuperar_admin', 'crear_password_propia', 'eliminar_usuario', 'editar_cuenta', 'cambiar_rol'],
         'lotes' => ['parcela', 'cosecha', 'inventario'],
         'procesamiento' => ['etapaprocesamiento', 'controlcalidad'],
         'verificacion' => ['verificacion'],
@@ -215,7 +216,8 @@ class AuditoriaLegible
                     return "Registró el lote {$lote}: " . self::valor($tabla, 'cantidad', $m->cantidad)
                         . " kg de {$m->variedad_cafe}, parcela {$parcela}.";
                 case 'etapaprocesamiento':
-                    return 'Registró la etapa ' . self::valor($tabla, 'etapa', $m->etapa) . "{$delLote} con fecha {$fecha}.";
+                    return 'Registró la etapa ' . self::valor($tabla, 'etapa', $m->etapa) . "{$delLote} con fecha {$fecha}"
+                        . ($m->duracion_horas ? ' (duró ' . self::valor($tabla, 'duracion_horas', $m->duracion_horas) . ' h)' : '') . '.';
                 case 'controlcalidad':
                     $extras = array_filter([
                         $m->humedad !== null ? 'humedad ' . self::valor($tabla, 'humedad', $m->humedad) . ' %' : null,

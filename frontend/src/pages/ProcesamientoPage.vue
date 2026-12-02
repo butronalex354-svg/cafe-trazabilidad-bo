@@ -57,7 +57,7 @@
             v-for="etapa in lineaDeTiempo"
             :key="etapa.clave"
             :title="etapa.etiqueta"
-            :subtitle="etapa.completada ? `${formatearFecha(etapa.datos.fecha)} · ${etapa.datos.responsable}` : 'Pendiente'"
+            :subtitle="etapa.completada ? [formatearFecha(etapa.datos.fecha), textoDuracion(etapa.datos.duracion_horas), etapa.datos.responsable].filter(Boolean).join(' · ') : 'Pendiente'"
             :icon="etapa.icono"
             :color="etapa.completada ? 'brown-8' : 'grey-5'"
           >
@@ -98,6 +98,15 @@
               </q-icon>
             </template>
           </q-input>
+          <q-input
+            v-model.number="formEtapa.duracion_horas"
+            label="Duración (horas, opcional)"
+            type="number" min="0.5" max="2000" step="0.5"
+            dense outlined
+            :hint="formEtapa.duracion_horas ? `= ${textoDuracion(formEtapa.duracion_horas)}` : 'Ej. fermentación 24 h · secado 10 días = 240 h'"
+            :rules="[v => v === null || v === '' || (v >= 0.5 && v <= 2000) || 'Escribe entre 0,5 y 2000 horas']"
+            lazy-rules
+          />
           <q-input v-model="formEtapa.responsable" label="Responsable" dense outlined placeholder="¿Quién hizo esta etapa?" />
           <q-input v-model="formEtapa.observaciones" label="Observaciones (opcional)" type="textarea" dense outlined />
         </q-card-section>
@@ -116,6 +125,7 @@ import { useQuasar } from 'quasar'
 import { useProduccionStore } from '@/stores/produccion'
 import { useProcesamientoStore } from '@/stores/procesamiento'
 import { aFecha, diasPermitidos, mesActual } from '@/utils/fechas'
+import { textoDuracion } from '@/utils/duracion'
 
 const $q = useQuasar()
 const produccion = useProduccionStore()
@@ -194,10 +204,10 @@ watch(loteSeleccionado, (id) => {
 // --- Registrar etapa ---
 const dlgEtapa = ref(false)
 const guardandoEtapa = ref(false)
-const formEtapa = ref({ etapa: null, fecha: '', responsable: '', observaciones: '' })
+const formEtapa = ref({ etapa: null, fecha: '', duracion_horas: null, responsable: '', observaciones: '' })
 
 function abrirNuevaEtapa () {
-  formEtapa.value = { etapa: etapasPendientes.value[0]?.clave || null, fecha: '', responsable: '', observaciones: '' }
+  formEtapa.value = { etapa: etapasPendientes.value[0]?.clave || null, fecha: '', duracion_horas: null, responsable: '', observaciones: '' }
   dlgEtapa.value = true
 }
 

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Productor;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
@@ -57,28 +58,32 @@ class AuthController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }
 
-        $user = User::create([
-            'nombre' => $request->nombre,
-            'email' => $request->email,
-            'password' => $request->password,
-            'rol' => 'productor',
-            // RF25: el productor queda pendiente hasta que el Administrador lo apruebe.
-            'estado' => 'pendiente',
-        ]);
+        // Transaccion: la cuenta y el registro de productor se guardan juntos.
+        // Si algo falla a la mitad no queda una cuenta sin su productor.
+        DB::transaction(function () use ($request) {
+            $user = User::create([
+                'nombre' => $request->nombre,
+                'email' => $request->email,
+                'password' => $request->password,
+                'rol' => 'productor',
+                // RF25: el productor queda pendiente hasta que el Administrador lo apruebe.
+                'estado' => 'pendiente',
+            ]);
 
-        Productor::create([
-            'usuario_id' => $user->id,
-            'nombre_completo' => $request->nombre,
-            'ci' => $request->ci,
-            'telefono' => $request->telefono,
-            'whatsapp' => $request->whatsapp ?: $request->telefono,
-            'direccion' => $request->direccion,
-        ]);
+            Productor::create([
+                'usuario_id' => $user->id,
+                'nombre_completo' => $request->nombre,
+                'ci' => $request->ci,
+                'telefono' => $request->telefono,
+                'whatsapp' => $request->whatsapp ?: $request->telefono,
+                'direccion' => $request->direccion,
+            ]);
+        });
 
         // No se entrega token aca: la cuenta queda "pendiente" hasta que el
         // Administrador la apruebe, asi que no debe poder entrar todavia.
@@ -122,7 +127,7 @@ class AuthController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }
@@ -245,7 +250,7 @@ class AuthController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => $validator->errors()->first('telefono') ?: $validator->errors()->first('email') ?: 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }
@@ -298,7 +303,7 @@ class AuthController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }
@@ -336,7 +341,7 @@ class AuthController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }

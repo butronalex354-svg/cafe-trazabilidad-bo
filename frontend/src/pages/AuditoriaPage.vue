@@ -311,6 +311,7 @@ const ACCIONES = {
   crear_password_propia: ['Creó su propia contraseña', 'lock', 'positive'],
   eliminar_usuario: ['Cuenta eliminada', 'delete_forever', 'negative'],
   editar_cuenta: ['Datos de la cuenta editados', 'edit', 'amber-8'],
+  cambiar_rol: ['Rol cambiado', 'manage_accounts', 'deep-purple-6'],
   autorizar_exportacion: ['Exportación autorizada', 'flight_takeoff', 'teal-7'],
   agregar_estado_envio: ['Envío actualizado', 'local_shipping', 'blue-7'],
   atender_reclamo: ['Reclamo atendido', 'support_agent', 'positive'],

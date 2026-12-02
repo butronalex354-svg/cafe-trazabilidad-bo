@@ -10,6 +10,7 @@ use App\Models\Envio;
 use App\Models\Exportacion;
 use App\Models\Inventario;
 use App\Models\Parcela;
+use App\Models\Productor;
 use App\Models\Reclamo;
 use App\Models\User;
 use App\Models\Verificacion;
@@ -151,7 +152,7 @@ class AdministradorController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }
@@ -276,7 +277,7 @@ class AdministradorController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => $validator->errors()->first('password_admin') ?: 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }
@@ -357,6 +358,89 @@ class AdministradorController extends Controller
      * Devuelve lo que la cuenta ya tiene registrado (en palabras, para el
      * mensaje), o null si esta vacia y se puede eliminar.
      */
+    /**
+     * RF25: el Administrador cambia el rol de una cuenta (por ejemplo, un
+     * productor que pasa a ser verificador). Reglas:
+     *  - no puede cambiar su propio rol (para no quedarse sin acceso);
+     *  - un productor con parcelas no deja de ser productor (sus lotes y QR
+     *    quedarian sin dueño);
+     *  - la persona vuelve a iniciar sesion para entrar con su nuevo rol.
+     */
+    #[OA\Put(
+        path: '/administrador/usuarios/{id}/rol',
+        summary: 'Cambia el rol de una cuenta (RF25)',
+        tags: ['Administrador'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
+            required: ['rol'],
+            properties: [new OA\Property(property: 'rol', type: 'string', enum: ['productor', 'verificador', 'administrador'])]
+        )),
+        responses: [
+            new OA\Response(response: 200, description: 'Rol cambiado'),
+            new OA\Response(response: 403, description: 'No es Administrador'),
+            new OA\Response(response: 422, description: 'Cuenta propia, mismo rol o productor con parcelas'),
+        ]
+    )]
+    public function cambiarRol(Request $request, $id)
+    {
+        $this->verificarAdministrador($request);
+
+        $validator = Validator::make($request->all(), [
+            'rol' => 'required|in:productor,verificador,administrador',
+        ], [
+            'rol.required' => 'Elige el rol nuevo.',
+            'rol.in' => 'Ese rol no existe.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
+
+        $usuario = User::with('productor')->findOrFail($id);
+        $nombres = ['productor' => 'Productor', 'verificador' => 'Verificador', 'administrador' => 'Administrador'];
+        $anterior = $usuario->rol;
+        $nuevo = $request->rol;
+
+        if ($usuario->id === $request->user()->id) {
+            return response()->json(['message' => 'No puedes cambiar tu propio rol. Pídeselo a otro administrador.'], 422);
+        }
+
+        if ($anterior === $nuevo) {
+            return response()->json(['message' => "{$usuario->nombre} ya es {$nombres[$nuevo]}."], 422);
+        }
+
+        if ($anterior === 'productor' && $usuario->productor && $usuario->productor->parcelas()->exists()) {
+            return response()->json([
+                'message' => "{$usuario->nombre} tiene parcelas y lotes registrados como productor: si cambia de rol, sus lotes y sus QR quedarían sin dueño. Crea una cuenta nueva para el otro rol.",
+            ], 422);
+        }
+
+        DB::transaction(function () use ($usuario, $nuevo) {
+            $usuario->update(['rol' => $nuevo]);
+
+            if ($nuevo === 'productor' && ! $usuario->productor) {
+                Productor::create(['usuario_id' => $usuario->id, 'nombre_completo' => $usuario->nombre]);
+            }
+
+            // Entra de nuevo para que el sistema le muestre lo de su rol nuevo
+            $usuario->tokens()->delete();
+        });
+
+        Auditoria::registrar(
+            $request->user()->id,
+            $usuario->id,
+            'cambiar_rol',
+            "Cambió el rol de {$usuario->nombre} ({$usuario->email}) de {$nombres[$anterior]} a {$nombres[$nuevo]}.",
+            ['cambios' => [['campo' => 'Rol', 'antes' => $nombres[$anterior], 'despues' => $nombres[$nuevo]]]]
+        );
+
+        return response()->json([
+            'message' => "Ahora {$usuario->nombre} es {$nombres[$nuevo]}. La próxima vez que entre verá lo de su nuevo rol.",
+            'usuario' => $usuario->fresh(),
+        ]);
+    }
+
     private function datosQueImpidenEliminar(User $usuario): ?string
     {
         $cantidad = fn (int $n, string $uno, string $varios) => $n . ' ' . ($n === 1 ? $uno : $varios);
@@ -714,7 +798,7 @@ class AdministradorController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }

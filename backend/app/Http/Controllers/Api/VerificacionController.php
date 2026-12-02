@@ -9,6 +9,7 @@ use App\Models\Cosecha;
 use App\Models\Parcela;
 use App\Models\Verificacion;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use OpenApi\Attributes as OA;
 
@@ -189,7 +190,7 @@ class VerificacionController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }
@@ -294,33 +295,36 @@ class VerificacionController extends Controller
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
         }
 
-        $parcela->update([
-            'ph_suelo' => $request->ph_suelo,
-            'humedad_suelo' => $request->humedad_suelo,
-            'fertilidad' => $request->fertilidad,
-            'verificador_id' => $request->user()->id,
-        ]);
-
-        if ($request->ph_suelo < 5.0 || $request->ph_suelo > 6.5) {
-            $tratamiento = $request->ph_suelo < 5.0
-                ? 'Aplica cal agrícola para subir el pH.'
-                : 'Aplica azufre o materia orgánica para bajar el pH.';
-
-            Alerta::create([
-                'tipo' => 'suelo',
-                'parcela_id' => $parcela->id,
-                'productor_id' => $parcela->productor_id,
-                'mensaje' => "El pH de tu parcela \"{$parcela->nombre_parcela}\" está en {$request->ph_suelo}, fuera del rango ideal para el café (5.0 a 6.5). {$tratamiento}",
-                'fecha' => now(config('app.zona_local'))->toDateString(),
-                'leida' => false,
-                'resuelta' => false,
+        // Transaccion: los datos del suelo y la alerta de pH se guardan juntos.
+        DB::transaction(function () use ($request, $parcela) {
+            $parcela->update([
+                'ph_suelo' => $request->ph_suelo,
+                'humedad_suelo' => $request->humedad_suelo,
+                'fertilidad' => $request->fertilidad,
+                'verificador_id' => $request->user()->id,
             ]);
-        }
+
+            if ($request->ph_suelo < 5.0 || $request->ph_suelo > 6.5) {
+                $tratamiento = $request->ph_suelo < 5.0
+                    ? 'Aplica cal agrícola para subir el pH.'
+                    : 'Aplica azufre o materia orgánica para bajar el pH.';
+
+                Alerta::create([
+                    'tipo' => 'suelo',
+                    'parcela_id' => $parcela->id,
+                    'productor_id' => $parcela->productor_id,
+                    'mensaje' => "El pH de tu parcela \"{$parcela->nombre_parcela}\" está en {$request->ph_suelo}, fuera del rango ideal para el café (5.0 a 6.5). {$tratamiento}",
+                    'fecha' => now(config('app.zona_local'))->toDateString(),
+                    'leida' => false,
+                    'resuelta' => false,
+                ]);
+            }
+        });
 
         return response()->json(['message' => 'Parámetros de suelo registrados.', 'parcela' => $parcela->fresh()]);
     }

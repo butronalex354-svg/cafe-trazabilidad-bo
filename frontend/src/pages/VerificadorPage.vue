@@ -99,7 +99,7 @@
             <ListaVerMas v-else :items="verificacion.detalle.verificacion.cosecha.etapas_procesamiento || []" v-slot="{ items }">
               <q-list dense>
                 <q-item v-for="e in items" :key="e.id">
-                  <q-item-section>{{ e.etapa }} · {{ formatearFecha(e.fecha) }} · {{ e.responsable }}</q-item-section>
+                  <q-item-section>{{ [e.etapa, formatearFecha(e.fecha), textoDuracion(e.duracion_horas), e.responsable].filter(Boolean).join(' · ') }}</q-item-section>
                 </q-item>
               </q-list>
             </ListaVerMas>
@@ -165,6 +165,7 @@ import { useRoute } from 'vue-router'
 import { useVerificacionStore } from '@/stores/verificacion'
 import ParcelaMapView from '@/components/ParcelaMapView.vue'
 import ListaVerMas from '@/components/ListaVerMas.vue'
+import { textoDuracion } from '@/utils/duracion'
 
 const $q = useQuasar()
 const route = useRoute()
