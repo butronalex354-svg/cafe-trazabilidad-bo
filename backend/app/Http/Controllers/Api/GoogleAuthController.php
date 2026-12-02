@@ -96,6 +96,7 @@ class GoogleAuthController extends Controller
         }
 
         $token = $usuario->createToken('auth_token')->plainTextToken;
+        $usuario->forceFill(['ultimo_ingreso' => now()])->saveQuietly();
 
         return redirect("{$frontend}/#/auth/google/callback?token={$token}");
     }

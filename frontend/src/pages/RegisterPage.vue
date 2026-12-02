@@ -68,7 +68,7 @@
           <div class="field-label">CONFIRMAR CONTRASEÑA</div>
           <q-input
             v-model="passwordConfirmation"
-            :type="showPassword ? 'text' : 'password'"
+            :type="showPasswordConfirmation ? 'text' : 'password'"
             autocomplete="new-password"
             placeholder="Repite tu contraseña"
             dense
@@ -76,7 +76,16 @@
             dark
             class="gold-input"
             :rules="[val => val === password || 'Las contraseñas no coinciden']"
-          />
+          >
+            <template v-slot:append>
+              <q-icon
+                :name="showPasswordConfirmation ? 'visibility' : 'visibility_off'"
+                color="amber-4"
+                class="cursor-pointer"
+                @click="showPasswordConfirmation = !showPasswordConfirmation"
+              />
+            </template>
+          </q-input>
         </div>
 
         <div class="row q-col-gutter-sm">
@@ -176,6 +185,7 @@ const telefono = ref('')
 const whatsapp = ref('')
 const direccion = ref('')
 const showPassword = ref(false)
+const showPasswordConfirmation = ref(false)
 const errorMsg = ref('')
 const cargando = ref(false)
 

@@ -29,6 +29,7 @@ class User extends Authenticatable
         'email',
         'password',
         'debe_cambiar_password',
+        'ultimo_ingreso',
         'google_id',
         'rol',
         'estado',
@@ -58,6 +59,7 @@ class User extends Authenticatable
         return [
             'password' => 'hashed',
             'debe_cambiar_password' => 'boolean',
+            'ultimo_ingreso' => 'datetime',
             'notificar_plagas' => 'boolean',
             'notificar_stock' => 'boolean',
         ];

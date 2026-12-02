@@ -45,6 +45,7 @@ function etiquetaAccion (accion) {
     reactivar_usuario: 'Cuenta reactivada',
     restablecer_password: 'Contraseña temporal asignada',
     recuperar_admin: 'Administrador recuperado desde el servidor',
+    crear_password_propia: 'Creó su propia contraseña',
     eliminar_usuario: 'Cuenta eliminada',
     editar_cuenta: 'Datos editados'
   }[accion] || accion
@@ -59,6 +60,7 @@ function iconoAccion (accion) {
     reactivar_usuario: 'check',
     restablecer_password: 'key',
     recuperar_admin: 'admin_panel_settings',
+    crear_password_propia: 'lock',
     eliminar_usuario: 'delete_forever',
     editar_cuenta: 'edit'
   }[accion] || 'history'
@@ -73,6 +75,7 @@ function colorAccion (accion) {
     reactivar_usuario: 'positive',
     restablecer_password: 'brown-8',
     recuperar_admin: 'deep-orange-8',
+    crear_password_propia: 'positive',
     eliminar_usuario: 'negative',
     editar_cuenta: 'amber-8'
   }[accion] || 'grey'

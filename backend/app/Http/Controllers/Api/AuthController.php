@@ -157,6 +157,8 @@ class AuthController extends Controller
         }
 
         $token = $user->createToken('auth_token')->plainTextToken;
+        // el Administrador lo ve en la lista de usuarios ("último ingreso")
+        $user->forceFill(['ultimo_ingreso' => now()])->saveQuietly();
 
         return response()->json([
             'message' => 'Sesion iniciada correctamente.',
@@ -344,6 +346,12 @@ class AuthController extends Controller
         }
 
         $usuario->update(['password' => $request->password_nueva, 'debe_cambiar_password' => false]);
+
+        // Asi el Administrador sabe que la persona ya entro y creo la suya
+        // (reemplazo la temporal que el le dio). Nunca se guarda la contraseña.
+        if ($temporal) {
+            \App\Models\Auditoria::registrar($usuario->id, $usuario->id, 'crear_password_propia', "{$usuario->nombre} ({$usuario->email}) entró por primera vez con la contraseña temporal y creó su propia contraseña.");
+        }
 
         return response()->json([
             'message' => 'Contraseña actualizada correctamente.',

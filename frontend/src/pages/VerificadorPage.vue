@@ -96,11 +96,13 @@
             <div v-if="verificacion.detalle.verificacion.cosecha.etapas_procesamiento?.length === 0" class="text-grey-7 text-caption">
               No se registraron etapas de procesamiento.
             </div>
-            <q-list v-else dense>
-              <q-item v-for="e in verificacion.detalle.verificacion.cosecha.etapas_procesamiento" :key="e.id">
-                <q-item-section>{{ e.etapa }} · {{ formatearFecha(e.fecha) }} · {{ e.responsable }}</q-item-section>
-              </q-item>
-            </q-list>
+            <ListaVerMas v-else :items="verificacion.detalle.verificacion.cosecha.etapas_procesamiento || []" v-slot="{ items }">
+              <q-list dense>
+                <q-item v-for="e in items" :key="e.id">
+                  <q-item-section>{{ e.etapa }} · {{ formatearFecha(e.fecha) }} · {{ e.responsable }}</q-item-section>
+                </q-item>
+              </q-list>
+            </ListaVerMas>
           </q-card-section>
 
           <q-separator />
@@ -110,14 +112,14 @@
             <div v-if="verificacion.detalle.verificacion.cosecha.controles_calidad?.length === 0 && verificacion.detalle.diagnosticos_parcela.length === 0" class="text-grey-7 text-caption">
               No hay controles de calidad ni diagnósticos recientes de la parcela.
             </div>
-            <q-list v-else dense>
-              <q-item v-for="c in verificacion.detalle.verificacion.cosecha.controles_calidad" :key="'cc-' + c.id">
-                <q-item-section>Control de calidad: humedad {{ c.humedad }}%, {{ c.defectos }} defectos, clasificación {{ c.clasificacion }}</q-item-section>
-              </q-item>
-              <q-item v-for="d in verificacion.detalle.diagnosticos_parcela" :key="'d-' + d.id">
-                <q-item-section>Diagnóstico IA ({{ formatearFecha(d.fecha) }}): {{ d.resultado }} ({{ d.confianza }}%)</q-item-section>
-              </q-item>
-            </q-list>
+            <!-- Primero los controles de calidad y despues los diagnosticos; se ven 3 y el resto con "Ver más" -->
+            <ListaVerMas v-else :items="itemsCalidad" v-slot="{ items }">
+              <q-list dense>
+                <q-item v-for="i in items" :key="i.clave">
+                  <q-item-section>{{ i.texto }}</q-item-section>
+                </q-item>
+              </q-list>
+            </ListaVerMas>
           </q-card-section>
 
           <q-separator />
@@ -162,6 +164,7 @@ import { useQuasar } from 'quasar'
 import { useRoute } from 'vue-router'
 import { useVerificacionStore } from '@/stores/verificacion'
 import ParcelaMapView from '@/components/ParcelaMapView.vue'
+import ListaVerMas from '@/components/ListaVerMas.vue'
 
 const $q = useQuasar()
 const route = useRoute()
@@ -235,6 +238,22 @@ function formatearFecha (fecha) {
   if (!fecha) return ''
   return new Date(fecha).toLocaleString('es-BO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
+
+// Controles de calidad del lote + diagnosticos de IA de la parcela, en una sola lista
+const itemsCalidad = computed(() => {
+  const d = verificacion.detalle
+  if (!d) return []
+  return [
+    ...(d.verificacion?.cosecha?.controles_calidad || []).map(c => ({
+      clave: 'cc-' + c.id,
+      texto: `Control de calidad: humedad ${c.humedad}%, ${c.defectos} defectos, clasificación ${c.clasificacion}`
+    })),
+    ...(d.diagnosticos_parcela || []).map(x => ({
+      clave: 'd-' + x.id,
+      texto: `Diagnóstico IA (${formatearFecha(x.fecha)}): ${x.resultado} (${x.confianza}%)`
+    }))
+  ]
+})
 
 const dlgDetalle = ref(false)
 const resolviendo = ref(false)

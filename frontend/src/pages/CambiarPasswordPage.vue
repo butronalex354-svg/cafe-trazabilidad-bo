@@ -38,7 +38,7 @@
           <div class="field-label">REPÍTELA</div>
           <q-input
             v-model="confirmacion"
-            :type="ver ? 'text' : 'password'"
+            :type="verConfirmacion ? 'text' : 'password'"
             autocomplete="new-password"
             placeholder="La misma de arriba"
             dense
@@ -47,7 +47,11 @@
             class="gold-input"
             :rules="[v => v === nueva || 'No coincide con la de arriba']"
             lazy-rules
-          />
+          >
+            <template v-slot:append>
+              <q-icon :name="verConfirmacion ? 'visibility' : 'visibility_off'" color="amber-4" class="cursor-pointer" @click="verConfirmacion = !verConfirmacion" />
+            </template>
+          </q-input>
         </div>
 
         <div v-if="error" class="text-negative text-caption">{{ error }}</div>
@@ -78,6 +82,7 @@ const $q = useQuasar()
 const nueva = ref('')
 const confirmacion = ref('')
 const ver = ref(false)
+const verConfirmacion = ref(false)
 const guardando = ref(false)
 const error = ref('')
 

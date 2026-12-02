@@ -97,6 +97,15 @@ class AdministradorTest extends TestCase
         // Crea la suya (sin volver a escribir la temporal) y ya puede usar todo
         $this->withToken($token)->putJson('/api/me/password', ['password_nueva' => 'mia2026abc', 'password_nueva_confirmation' => 'mia2026abc'])
             ->assertStatus(200)->assertJsonPath('user.debe_cambiar_password', false);
+        // el administrador lo ve: queda en la auditoria (sin la contraseña) y con su ultimo ingreso
+        $this->assertDatabaseHas('auditoria', ['usuario_afectado_id' => $productor->id, 'accion' => 'crear_password_propia']);
+        $this->assertDatabaseMissing('auditoria', ['descripcion' => 'mia2026abc']);
+        $this->assertNotNull($productor->fresh()->ultimo_ingreso);
+        $this->app['auth']->forgetGuards();
+        $lista = $this->actingAs($administrador, 'sanctum')->getJson('/api/administrador/usuarios')->assertStatus(200);
+        $fila = collect($lista->json())->firstWhere('id', $productor->id);
+        $this->assertFalse($fila['debe_cambiar_password']);
+        $this->assertNotNull($fila['ultimo_ingreso']);
         $this->app['auth']->forgetGuards();
         $this->withToken($token)->getJson('/api/parcelas')->assertStatus(200);
     }

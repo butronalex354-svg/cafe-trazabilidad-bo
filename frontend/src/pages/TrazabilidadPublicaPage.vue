@@ -69,17 +69,19 @@
           <div v-if="lote.etapas_procesamiento?.length === 0" class="text-grey-7 text-caption">
             {{ t.sinProcesamiento }}
           </div>
-          <q-timeline v-else color="brown-7">
-            <q-timeline-entry
-              v-for="e in lote.etapas_procesamiento"
-              :key="e.id"
-              :title="e.etapa"
-              :subtitle="formatearFecha(e.fecha)"
-            >
-              <div v-if="e.responsable">{{ t.responsable }}: {{ e.responsable }}</div>
-              <div v-if="e.observaciones">{{ e.observaciones }}</div>
-            </q-timeline-entry>
-          </q-timeline>
+          <ListaVerMas v-else :items="lote.etapas_procesamiento || []" :texto-mas="t.verMas" :texto-menos="t.verMenos" v-slot="{ items }">
+            <q-timeline color="brown-7">
+              <q-timeline-entry
+                v-for="e in items"
+                :key="e.id"
+                :title="e.etapa"
+                :subtitle="formatearFecha(e.fecha)"
+              >
+                <div v-if="e.responsable">{{ t.responsable }}: {{ e.responsable }}</div>
+                <div v-if="e.observaciones">{{ e.observaciones }}</div>
+              </q-timeline-entry>
+            </q-timeline>
+          </ListaVerMas>
         </q-card>
 
         <!-- Exportacion: a donde va, por donde va (mapa con la ruta) y el enlace del transportista -->
@@ -130,11 +132,13 @@
           <div v-if="lote.controles_calidad?.length === 0" class="text-grey-7 text-caption">
             {{ t.sinCalidad }}
           </div>
-          <q-list v-else dense>
-            <q-item v-for="c in lote.controles_calidad" :key="c.id">
-              <q-item-section>{{ t.lineaCalidad(c) }}</q-item-section>
-            </q-item>
-          </q-list>
+          <ListaVerMas v-else :items="lote.controles_calidad || []" :texto-mas="t.verMas" :texto-menos="t.verMenos" v-slot="{ items }">
+            <q-list dense>
+              <q-item v-for="c in items" :key="c.id">
+                <q-item-section>{{ t.lineaCalidad(c) }}</q-item-section>
+              </q-item>
+            </q-list>
+          </ListaVerMas>
         </q-card>
 
         <div class="row q-col-gutter-sm q-mb-md">
@@ -176,6 +180,7 @@ import { useQuasar } from 'quasar'
 import { api } from '@/boot/axios'
 import ParcelaMapView from '@/components/ParcelaMapView.vue'
 import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
+import ListaVerMas from '@/components/ListaVerMas.vue'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import { aFecha } from '@/utils/fechas'
 
@@ -187,6 +192,8 @@ const $q = useQuasar()
 const TEXTOS = {
   es: {
     subtitulo: 'Verificación pública de origen y trazabilidad',
+    verMas: 'Ver más',
+    verMenos: 'Ver menos',
     noEncontrado: 'No encontramos ese lote',
     revisaCodigo: 'Revisá que el código de trazabilidad sea correcto.',
     cosechado: 'Cosechado el',
@@ -229,6 +236,8 @@ const TEXTOS = {
   },
   en: {
     subtitulo: 'Public verification of origin and traceability',
+    verMas: 'Show more',
+    verMenos: 'Show less',
     noEncontrado: "We couldn't find that lot",
     revisaCodigo: 'Check that the traceability code is correct.',
     cosechado: 'Harvested on',

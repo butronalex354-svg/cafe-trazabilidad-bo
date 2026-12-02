@@ -128,6 +128,22 @@
         <q-item-section>
           <q-item-label>{{ u.nombre }} · {{ etiquetaRol(u.rol) }}</q-item-label>
           <q-item-label caption>{{ u.email }}</q-item-label>
+          <!-- Si ya creo su propia contraseña (o todavia tiene la temporal que le diste) y cuando entro por ultima vez -->
+          <q-item-label caption class="estado-acceso">
+            <span v-if="u.debe_cambiar_password" class="estado-acceso__item estado-acceso--pendiente">
+              <q-icon name="hourglass_top" size="14px" /> Falta que cree su contraseña
+            </span>
+            <span v-else-if="u.google_id" class="estado-acceso__item">
+              <q-icon name="account_circle" size="14px" /> Entra con Google
+            </span>
+            <span v-else class="estado-acceso__item estado-acceso--ok">
+              <q-icon name="verified_user" size="14px" /> Contraseña propia
+            </span>
+            <span class="estado-acceso__item">
+              <q-icon name="login" size="14px" />
+              {{ u.ultimo_ingreso ? 'Último ingreso: ' + formatearIngreso(u.ultimo_ingreso) : 'Sin ingresos registrados todavía' }}
+            </span>
+          </q-item-label>
         </q-item-section>
         <q-item-section side>
           <div class="row no-wrap items-center q-gutter-xs">
@@ -426,6 +442,18 @@ async function reactivar (u) {
   }
 }
 
+// "hoy 18:20", "ayer 09:05" o "28/11/2026 18:20"
+function formatearIngreso (fecha) {
+  const f = new Date(fecha)
+  if (Number.isNaN(f.getTime())) return ''
+  const hora = f.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })
+  const hoy = new Date()
+  const ayer = new Date(); ayer.setDate(hoy.getDate() - 1)
+  if (f.toDateString() === hoy.toDateString()) return `hoy ${hora}`
+  if (f.toDateString() === ayer.toDateString()) return `ayer ${hora}`
+  return `${f.toLocaleDateString('es-BO')} ${hora}`
+}
+
 function etiquetaRol (rol) {
   return { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador' }[rol] || rol
 }
@@ -468,6 +496,24 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.estado-acceso {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 2px;
+}
+.estado-acceso__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.estado-acceso--pendiente {
+  color: #e65100;
+  font-weight: 600;
+}
+.estado-acceso--ok {
+  color: #2e7d32;
+}
 .stat-card {
   background: linear-gradient(165deg, #fff6e6 0%, #f7e4bf 100%);
   border: 1px solid rgba(224, 168, 74, 0.4) !important;
