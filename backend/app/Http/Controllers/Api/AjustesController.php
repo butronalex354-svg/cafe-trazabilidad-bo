@@ -27,6 +27,11 @@ class AjustesController extends Controller
     public function resumen(Request $request)
     {
         $usuario = $request->user()->fresh();
+        // El productor anota su celular al registrarse en su "registro de
+        // productor" (tabla productor), no en la cuenta: se toma de ahi.
+        $celular = $usuario->rol === 'productor'
+            ? ($usuario->productor?->telefono ?: $usuario->telefono)
+            : $usuario->telefono;
 
         return response()->json([
             'user' => $usuario,
@@ -35,7 +40,14 @@ class AjustesController extends Controller
                 'ultimo_ingreso' => $usuario->ultimo_ingreso,
                 'estado' => $usuario->estado,
                 'tiene_password' => ! empty($usuario->getAuthPassword()),
+                'celular' => $celular ?: null,
             ],
+            // Lo que le falta anotar (el sistema le avisa hasta que lo complete).
+            'faltantes' => array_values(array_filter([
+                $celular ? null : 'telefono',
+                $usuario->rol === 'verificador' && ! $usuario->entidad_verificadora ? 'entidad_verificadora' : null,
+                $usuario->rol === 'verificador' && ! $usuario->acreditacion ? 'acreditacion' : null,
+            ])),
             'trabajo' => match ($usuario->rol) {
                 'productor' => $this->trabajoProductor($usuario),
                 'verificador' => $this->trabajoVerificador($usuario),

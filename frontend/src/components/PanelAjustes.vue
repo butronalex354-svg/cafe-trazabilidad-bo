@@ -28,29 +28,35 @@
           </div>
           <q-btn
             flat round dense icon="o_edit" class="perfil__editar"
-            aria-label="Editar tus datos" :aria-expanded="editandoPerfil"
+            aria-label="Editar tu nombre" :aria-expanded="editandoPerfil"
             @click="abrirPerfil"
           >
-            <q-tooltip>Editar tus datos</q-tooltip>
+            <q-tooltip>Editar tu nombre</q-tooltip>
           </q-btn>
         </section>
 
-        <!-- Editar nombre, correo y celular -->
+        <!-- Editar el nombre -->
         <q-slide-transition>
           <q-form v-if="editandoPerfil" class="formulario" novalidate @submit.prevent="guardarPerfil">
-            <q-input v-model="formPerfil.nombre" label="Tu nombre" outlined dense bg-color="white" maxlength="150" autocomplete="name" :disable="guardandoPerfil" />
-            <q-input v-model="formPerfil.email" label="Correo" type="email" outlined dense bg-color="white" maxlength="150" autocomplete="email" :disable="guardandoPerfil" hint="Es con el que entras al sistema" />
-            <q-input v-model="formPerfil.telefono" label="Celular (opcional)" type="tel" inputmode="tel" outlined dense bg-color="white" maxlength="20" autocomplete="tel-national" :disable="guardandoPerfil" hint="Ej. 71234567" />
-            <template v-if="usuario?.rol === 'verificador'">
-              <q-input v-model="formPerfil.entidad" label="Entidad / institución" outlined dense bg-color="white" maxlength="150" :disable="guardandoPerfil" />
-              <q-input v-model="formPerfil.acreditacion" label="N° de acreditación" outlined dense bg-color="white" maxlength="100" :disable="guardandoPerfil" />
-            </template>
+            <q-input v-model="formPerfil.nombre" label="Tu nombre" outlined dense bg-color="white" maxlength="150" autocomplete="name" autofocus :disable="guardandoPerfil" />
             <div v-if="errorPerfil" class="formulario__error" role="alert">{{ errorPerfil }}</div>
             <div class="formulario__acciones">
               <q-btn flat no-caps color="brown-8" label="Cancelar" :disable="guardandoPerfil" @click="editandoPerfil = false" />
               <q-btn type="submit" unelevated no-caps color="brown-8" label="Guardar" :loading="guardandoPerfil" />
             </div>
           </q-form>
+        </q-slide-transition>
+
+        <!-- Aviso: le falta registrar algo (celular, entidad, acreditación) -->
+        <q-slide-transition>
+          <div v-if="faltantes.length" class="falta" role="alert">
+            <q-icon name="warning_amber" size="24px" class="falta__icono" />
+            <div class="falta__texto">
+              <strong>{{ textoFaltantes(faltantes) }}</strong>
+              <span>{{ motivoFaltantes(usuario?.rol) }}</span>
+            </div>
+            <button type="button" class="falta__boton" @click="abrirCampo(faltantes[0])">Agregar</button>
+          </div>
         </q-slide-transition>
 
         <!-- ---------- Tu cuenta ---------- -->
@@ -62,21 +68,45 @@
           </div>
 
           <div v-else class="filas">
-            <div class="fila">
+            <button type="button" class="fila fila--boton" :aria-expanded="campoEditando === 'email'" @click="abrirCampo('email')">
               <span class="fila__icono"><q-icon name="o_mail" size="20px" /></span>
-              <div class="fila__texto">
+              <span class="fila__texto">
                 <strong>Correo</strong>
                 <span>{{ usuario?.email }}</span>
-              </div>
-            </div>
+              </span>
+              <span v-if="campoEditando !== 'email'" class="fila__accion">Cambiar</span>
+            </button>
+            <q-slide-transition>
+              <q-form v-if="campoEditando === 'email'" class="formulario formulario--dentro" novalidate @submit.prevent="guardarCampo">
+                <q-input v-model="valorCampo" v-bind="CAMPOS.email.input" outlined dense bg-color="white" autofocus :disable="guardandoCampo" />
+                <div v-if="errorCampo" class="formulario__error" role="alert">{{ errorCampo }}</div>
+                <div class="formulario__acciones">
+                  <q-btn flat no-caps color="brown-8" label="Cancelar" :disable="guardandoCampo" @click="cerrarCampo" />
+                  <q-btn type="submit" unelevated no-caps color="brown-8" label="Guardar" :loading="guardandoCampo" />
+                </div>
+              </q-form>
+            </q-slide-transition>
 
-            <div class="fila">
+            <button type="button" class="fila fila--boton" :class="{ 'fila--falta': falta('telefono') }" :aria-expanded="campoEditando === 'telefono'" @click="abrirCampo('telefono')">
               <span class="fila__icono"><q-icon name="o_phone_iphone" size="20px" /></span>
-              <div class="fila__texto">
+              <span class="fila__texto">
                 <strong>Celular</strong>
-                <span>{{ celularTexto }}</span>
-              </div>
-            </div>
+                <span>{{ falta('telefono') ? 'Sin registrar: agrégalo para que te puedan contactar' : celularTexto }}</span>
+              </span>
+              <span v-if="campoEditando !== 'telefono'" class="fila__accion" :class="{ 'fila__accion--falta': falta('telefono') }">
+                {{ falta('telefono') ? 'Agregar' : 'Cambiar' }}
+              </span>
+            </button>
+            <q-slide-transition>
+              <q-form v-if="campoEditando === 'telefono'" class="formulario formulario--dentro" novalidate @submit.prevent="guardarCampo">
+                <q-input v-model="valorCampo" v-bind="CAMPOS.telefono.input" outlined dense bg-color="white" autofocus :disable="guardandoCampo" />
+                <div v-if="errorCampo" class="formulario__error" role="alert">{{ errorCampo }}</div>
+                <div class="formulario__acciones">
+                  <q-btn flat no-caps color="brown-8" label="Cancelar" :disable="guardandoCampo" @click="cerrarCampo" />
+                  <q-btn type="submit" unelevated no-caps color="brown-8" label="Guardar" :loading="guardandoCampo" />
+                </div>
+              </q-form>
+            </q-slide-transition>
 
             <div class="fila">
               <span class="fila__icono"><q-icon name="o_key" size="20px" /></span>
@@ -184,11 +214,11 @@
           <!-- Productor -->
           <template v-if="usuario?.rol === 'productor'">
             <div class="cifras">
-              <div v-for="c in cifrasProductor" :key="c.texto" class="cifra">
+              <button v-for="c in cifrasProductor" :key="c.texto" type="button" class="cifra cifra--boton" @click="ir(c.ruta)">
                 <q-icon :name="c.icono" size="20px" class="cifra__icono" />
                 <div class="cifra__numero">{{ c.numero }}</div>
                 <div class="cifra__texto">{{ c.texto }}</div>
-              </div>
+              </button>
             </div>
             <div class="enlaces">
               <button type="button" class="enlace-fila" @click="ir('/productor/parcelas')">
@@ -207,32 +237,59 @@
           <!-- Verificador -->
           <template v-else-if="usuario?.rol === 'verificador'">
             <div class="filas q-mb-sm">
-              <div class="fila">
+              <button type="button" class="fila fila--boton" :class="{ 'fila--falta': falta('entidad_verificadora') }" @click="abrirCampo('entidad_verificadora')">
                 <span class="fila__icono"><q-icon name="o_apartment" size="20px" /></span>
-                <div class="fila__texto">
+                <span class="fila__texto">
                   <strong>Entidad</strong>
-                  <span>{{ trabajo.entidad || 'Sin anotar: agrégala con el lápiz de arriba' }}</span>
+                  <span>{{ trabajo.entidad || 'Sin registrar' }}</span>
+                </span>
+                <span v-if="campoEditando !== 'entidad_verificadora'" class="fila__accion" :class="{ 'fila__accion--falta': falta('entidad_verificadora') }">
+                  {{ trabajo.entidad ? 'Cambiar' : 'Agregar' }}
+                </span>
+              </button>
+              <q-slide-transition>
+              <q-form v-if="campoEditando === 'entidad_verificadora'" class="formulario formulario--dentro" novalidate @submit.prevent="guardarCampo">
+                <q-input v-model="valorCampo" v-bind="CAMPOS.entidad_verificadora.input" outlined dense bg-color="white" autofocus :disable="guardandoCampo" />
+                <div v-if="errorCampo" class="formulario__error" role="alert">{{ errorCampo }}</div>
+                <div class="formulario__acciones">
+                  <q-btn flat no-caps color="brown-8" label="Cancelar" :disable="guardandoCampo" @click="cerrarCampo" />
+                  <q-btn type="submit" unelevated no-caps color="brown-8" label="Guardar" :loading="guardandoCampo" />
                 </div>
-              </div>
-              <div class="fila">
+              </q-form>
+            </q-slide-transition>
+              <button type="button" class="fila fila--boton" :class="{ 'fila--falta': falta('acreditacion') }" @click="abrirCampo('acreditacion')">
                 <span class="fila__icono"><q-icon name="o_workspace_premium" size="20px" /></span>
-                <div class="fila__texto">
+                <span class="fila__texto">
                   <strong>N° de acreditación</strong>
-                  <span>{{ trabajo.acreditacion || 'Sin anotar' }}</span>
+                  <span>{{ trabajo.acreditacion || 'Sin registrar' }}</span>
+                </span>
+                <span v-if="campoEditando !== 'acreditacion'" class="fila__accion" :class="{ 'fila__accion--falta': falta('acreditacion') }">
+                  {{ trabajo.acreditacion ? 'Cambiar' : 'Agregar' }}
+                </span>
+              </button>
+              <q-slide-transition>
+              <q-form v-if="campoEditando === 'acreditacion'" class="formulario formulario--dentro" novalidate @submit.prevent="guardarCampo">
+                <q-input v-model="valorCampo" v-bind="CAMPOS.acreditacion.input" outlined dense bg-color="white" autofocus :disable="guardandoCampo" />
+                <div v-if="errorCampo" class="formulario__error" role="alert">{{ errorCampo }}</div>
+                <div class="formulario__acciones">
+                  <q-btn flat no-caps color="brown-8" label="Cancelar" :disable="guardandoCampo" @click="cerrarCampo" />
+                  <q-btn type="submit" unelevated no-caps color="brown-8" label="Guardar" :loading="guardandoCampo" />
                 </div>
-              </div>
+              </q-form>
+            </q-slide-transition>
+
             </div>
             <div class="cifras cifras--3">
-              <div class="cifra">
+              <button type="button" class="cifra cifra--boton" @click="ir('/verificador/historial')">
                 <q-icon name="o_fact_check" size="20px" class="cifra__icono" />
                 <div class="cifra__numero">{{ trabajo.revisados ?? 0 }}</div>
                 <div class="cifra__texto">Lotes revisados</div>
-              </div>
-              <div class="cifra">
+              </button>
+              <button type="button" class="cifra cifra--boton" @click="ir('/verificador/verificados')">
                 <q-icon name="o_verified" size="20px" class="cifra__icono" />
                 <div class="cifra__numero">{{ trabajo.verificados ?? 0 }}</div>
                 <div class="cifra__texto">Verificados</div>
-              </div>
+              </button>
               <button type="button" class="cifra cifra--boton" @click="ir('/verificador/pendientes')">
                 <q-icon name="o_inbox" size="20px" class="cifra__icono" />
                 <div class="cifra__numero">{{ trabajo.pendientes ?? 0 }}</div>
@@ -261,22 +318,23 @@
                 <div class="cifra__numero">{{ trabajo.reclamos_pendientes ?? 0 }}</div>
                 <div class="cifra__texto">Reclamos pendientes</div>
               </button>
-              <div class="cifra">
+              <button type="button" class="cifra cifra--boton" @click="ir('/administrador')">
                 <q-icon name="o_group" size="20px" class="cifra__icono" />
                 <div class="cifra__numero">{{ trabajo.usuarios_activos ?? 0 }}</div>
                 <div class="cifra__texto">Usuarios activos</div>
-              </div>
+              </button>
             </div>
             <div class="filas q-mt-sm">
-              <div class="fila">
+              <button type="button" class="fila fila--boton" @click="ir('/administrador/archivo')">
                 <span class="fila__icono"><q-icon name="o_backup" size="20px" /></span>
-                <div class="fila__texto">
+                <span class="fila__texto">
                   <strong>Última copia de seguridad</strong>
                   <span>{{ trabajo.ultima_copia ? cuando(trabajo.ultima_copia) : 'Todavía no descargaste ninguna' }}</span>
-                </div>
+                </span>
                 <span v-if="copiaVieja" class="estado estado--aviso"><q-icon name="warning" size="14px" /> Haz una</span>
                 <span v-else class="estado estado--ok"><q-icon name="check_circle" size="14px" /> Al día</span>
-              </div>
+                <q-icon name="chevron_right" size="20px" class="enlace-fila__flecha" />
+              </button>
             </div>
           </template>
         </section>
@@ -390,18 +448,20 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
 import { useAuthStore } from '@/stores/auth'
-import { api } from '@/boot/axios'
 import { passwordValida, MENSAJE_PASSWORD, mensajeDeError } from '@/utils/validacionPassword'
+import { textoFaltantes, motivoFaltantes } from '@/utils/datosFaltantes'
 
-defineProps({
+const props = defineProps({
   modelValue: { type: Boolean, default: false },
   tamanoTexto: { type: Number, default: 1 },
   tema: { type: String, default: 'claro' },
-  opcionesTamano: { type: Array, default: () => [] }
+  opcionesTamano: { type: Array, default: () => [] },
+  // Abrir directo el formulario de un dato (ej. 'telefono' desde el aviso)
+  editar: { type: String, default: null }
 })
 const emit = defineEmits(['update:modelValue', 'cambiar-tamano', 'cambiar-tema', 'abrir-color', 'abrir-ayuda', 'salir'])
 
@@ -416,8 +476,10 @@ const AVISOS = [
 ]
 
 const usuario = computed(() => auth.user)
-const resumen = ref(null)
+const resumen = computed(() => auth.resumenCuenta)
 const cargando = ref(false)
+const faltantes = computed(() => auth.datosFaltantes)
+const falta = campo => faltantes.value.includes(campo)
 const trabajo = computed(() => resumen.value?.trabajo || {})
 const tienePassword = computed(() => resumen.value?.cuenta?.tiene_password ?? true)
 
@@ -425,17 +487,20 @@ const iniciales = computed(() =>
   (usuario.value?.nombre || '').split(' ').filter(Boolean).map(p => p[0]).join('').slice(0, 2).toUpperCase()
 )
 
+// El celular real: el del registro de productor o el de la cuenta (lo resuelve el backend)
+const celularActual = computed(() => (resumen.value?.cuenta?.celular ?? usuario.value?.telefono ?? '').trim())
+
 const celularTexto = computed(() => {
-  const t = (usuario.value?.telefono || '').trim()
+  const t = celularActual.value
   if (!t) return 'Sin anotar'
   return t.startsWith('+') ? t : `+591 ${t}`
 })
 
 const cifrasProductor = computed(() => [
-  { icono: 'o_landscape', numero: trabajo.value.parcelas ?? 0, texto: 'Parcelas' },
-  { icono: 'o_inventory_2', numero: trabajo.value.lotes ?? 0, texto: 'Lotes' },
-  { icono: 'o_verified', numero: trabajo.value.verificados ?? 0, texto: 'Verificados' },
-  { icono: 'o_flight_takeoff', numero: trabajo.value.exportados ?? 0, texto: 'Exportados' }
+  { icono: 'o_landscape', numero: trabajo.value.parcelas ?? 0, texto: 'Parcelas', ruta: '/productor/parcelas' },
+  { icono: 'o_inventory_2', numero: trabajo.value.lotes ?? 0, texto: 'Lotes', ruta: '/productor/produccion' },
+  { icono: 'o_verified', numero: trabajo.value.verificados ?? 0, texto: 'Verificados', ruta: '/productor/historial' },
+  { icono: 'o_flight_takeoff', numero: trabajo.value.exportados ?? 0, texto: 'Exportados', ruta: '/productor/produccion' }
 ])
 
 // La copia de seguridad se recomienda una vez por semana.
@@ -447,11 +512,12 @@ const copiaVieja = computed(() => {
 async function cargar () {
   editandoPerfil.value = false
   cerrarPassword()
+  cerrarCampo()
+  if (props.editar) abrirCampo(props.editar)
   cargando.value = true
   try {
-    const { data } = await api.get('/me/resumen')
-    resumen.value = data
-    auth.guardarUsuario(data.user)
+    await auth.cargarResumen()
+    if (props.editar && campoEditando.value === props.editar && !valorCampo.value) valorCampo.value = valorDe(props.editar)
   } catch {
     // Sin conexión: se muestra lo que ya se sabe de la cuenta
   } finally {
@@ -463,45 +529,132 @@ async function cargar () {
 const editandoPerfil = ref(false)
 const guardandoPerfil = ref(false)
 const errorPerfil = ref('')
-const formPerfil = ref({ nombre: '', email: '', telefono: '', entidad: '', acreditacion: '' })
+const formPerfil = ref({ nombre: '' })
 
 function abrirPerfil () {
   if (editandoPerfil.value) {
     editandoPerfil.value = false
     return
   }
-  formPerfil.value = {
-    nombre: usuario.value?.nombre || '',
-    email: usuario.value?.email || '',
-    telefono: usuario.value?.telefono || '',
-    entidad: usuario.value?.entidad_verificadora || '',
-    acreditacion: usuario.value?.acreditacion || ''
-  }
+  cerrarCampo()
+  cerrarPassword()
+  formPerfil.value = { nombre: usuario.value?.nombre || '' }
   errorPerfil.value = ''
   editandoPerfil.value = true
 }
 
+// Guarda la cuenta cambiando solo lo indicado y dejando lo demás como está
+async function guardarCuenta (cambios) {
+  const u = usuario.value || {}
+  const datos = {
+    nombre: u.nombre || '',
+    email: u.email || '',
+    telefono: celularActual.value,
+    entidad_verificadora: u.entidad_verificadora || '',
+    acreditacion: u.acreditacion || '',
+    ...cambios
+  }
+  await auth.actualizarCuenta(datos.nombre, datos.email, {
+    telefono: datos.telefono,
+    entidad_verificadora: datos.entidad_verificadora,
+    acreditacion: datos.acreditacion
+  })
+  await auth.cargarResumen().catch(() => {})
+}
+
 async function guardarPerfil () {
-  const f = formPerfil.value
-  if (!f.nombre.trim() || !f.email.trim()) {
-    errorPerfil.value = 'Escribe tu nombre y tu correo.'
+  const nombre = formPerfil.value.nombre.trim()
+  if (!nombre) {
+    errorPerfil.value = 'Escribe tu nombre.'
     return
   }
   guardandoPerfil.value = true
   errorPerfil.value = ''
   try {
-    await auth.actualizarCuenta(f.nombre.trim(), f.email.trim(), {
-      telefono: f.telefono.trim(),
-      entidad_verificadora: f.entidad.trim(),
-      acreditacion: f.acreditacion.trim()
-    })
+    await guardarCuenta({ nombre })
     editandoPerfil.value = false
-    $q.notify({ type: 'positive', message: 'Tus datos se guardaron.' })
-    if (usuario.value?.rol === 'verificador') cargar()
+    $q.notify({ type: 'positive', message: 'Tu nombre se guardó.' })
   } catch (err) {
-    errorPerfil.value = mensajeDeError(err, 'No se pudieron guardar tus datos.')
+    errorPerfil.value = mensajeDeError(err, 'No se pudo guardar tu nombre.')
   } finally {
     guardandoPerfil.value = false
+  }
+}
+
+// ---------- Correo, celular, entidad y acreditación: se editan en su fila ----------
+const CAMPOS = {
+  email: {
+    nombre: 'Tu correo',
+    input: { label: 'Tu correo', type: 'email', maxlength: 150, autocomplete: 'email', hint: 'Es con el que entras al sistema' }
+  },
+  telefono: {
+    nombre: 'Tu celular',
+    input: { label: 'Tu celular', type: 'tel', inputmode: 'numeric', prefix: '+591', maxlength: 16, autocomplete: 'tel-national', hint: 'Solo números, por ejemplo 71234567' }
+  },
+  entidad_verificadora: {
+    nombre: 'Tu entidad',
+    input: { label: 'Entidad o institución', maxlength: 150, hint: 'Por ejemplo SENASAG o la asociación donde trabajas' }
+  },
+  acreditacion: {
+    nombre: 'Tu N° de acreditación',
+    input: { label: 'N° de acreditación', maxlength: 100 }
+  }
+}
+const campoEditando = ref(null)
+const valorCampo = ref('')
+const errorCampo = ref('')
+const guardandoCampo = ref(false)
+
+function valorDe (campo) {
+  if (campo === 'telefono') return celularActual.value.replace(/^\+?591\s*/, '')
+  return usuario.value?.[campo] || ''
+}
+
+function abrirCampo (campo) {
+  if (campoEditando.value === campo) {
+    cerrarCampo()
+    return
+  }
+  editandoPerfil.value = false
+  cerrarPassword()
+  campoEditando.value = campo
+  valorCampo.value = valorDe(campo)
+  errorCampo.value = ''
+  nextTick(() => document.querySelector('.ajustes .formulario--dentro')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+}
+
+function cerrarCampo () {
+  campoEditando.value = null
+  valorCampo.value = ''
+  errorCampo.value = ''
+}
+
+async function guardarCampo () {
+  const campo = campoEditando.value
+  let valor = (valorCampo.value || '').trim()
+  if (campo === 'telefono') {
+    valor = valor.replace(/[\s-]/g, '').replace(/^\+?591/, '')
+    if (!/^\d{7,8}$/.test(valor)) {
+      errorCampo.value = 'Escribe tu celular con 8 números (o 7 si es un fijo), por ejemplo 71234567.'
+      return
+    }
+  } else if (campo === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor)) {
+    errorCampo.value = 'Escribe un correo válido, por ejemplo nombre@gmail.com.'
+    return
+  } else if (!valor) {
+    errorCampo.value = 'Escribe ' + CAMPOS[campo].nombre.toLowerCase() + '.'
+    return
+  }
+  guardandoCampo.value = true
+  errorCampo.value = ''
+  try {
+    await guardarCuenta({ [campo]: valor })
+    cerrarCampo()
+    $q.notify({ type: 'positive', message: `${CAMPOS[campo].nombre} se guardó.` })
+  } catch (err) {
+    errorCampo.value = mensajeDeError(err, 'No se pudo guardar.')
+  } finally {
+    guardandoCampo.value = false
   }
 }
 
@@ -513,6 +666,8 @@ const verPassword = ref(false)
 const formPassword = ref({ actual: '', nueva: '', confirmacion: '' })
 
 function abrirPassword () {
+  cerrarCampo()
+  editandoPerfil.value = false
   formPassword.value = { actual: '', nueva: '', confirmacion: '' }
   errorPassword.value = ''
   verPassword.value = false
@@ -862,6 +1017,7 @@ function cuando (valor) {
 }
 .fila__accion {
   flex: none;
+  display: inline-block;
   font: inherit;
   font-size: 0.8125rem;
   font-weight: 600;
@@ -877,6 +1033,71 @@ function cuando (valor) {
 }
 .enlace-fila__flecha {
   color: var(--color-texto-suave);
+}
+
+/* Fila de un dato que falta (celular, entidad, acreditación) */
+.fila--falta .fila__icono {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.2);
+}
+.fila--falta .fila__texto span {
+  color: #b45309;
+}
+.fila__accion--falta {
+  color: #fff;
+  border-color: transparent;
+  background: #d97706;
+}
+.fila--boton:hover .fila__accion--falta {
+  background: #b45309;
+}
+
+/* Aviso de que falta registrar algo */
+.falta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(217, 119, 6, 0.45);
+}
+.falta__icono {
+  color: #d97706;
+  flex: none;
+}
+.falta__texto {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.falta__texto strong {
+  font-size: 0.9rem;
+}
+.falta__texto span {
+  font-size: 0.78rem;
+  color: var(--color-texto-suave);
+}
+.falta__boton {
+  flex: none;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: none;
+  color: #fff;
+  background: #d97706;
+  cursor: pointer;
+}
+.falta__boton:hover {
+  background: #b45309;
+}
+.falta__boton:focus-visible {
+  outline: 2px solid var(--color-primario);
+  outline-offset: 2px;
 }
 
 /* Estado (Activa / Al día / Haz una) */
@@ -1061,6 +1282,10 @@ html[data-tema="oscuro"] .ajustes .fila__accion {
 html[data-tema="oscuro"] .ajustes .estado--ok { color: #a5d6a7; }
 html[data-tema="oscuro"] .ajustes .estado--aviso { color: #fbbf24; }
 html[data-tema="oscuro"] .ajustes .salir { color: #ef9a9a; }
+html[data-tema="oscuro"] .ajustes .fila--falta .fila__icono,
+html[data-tema="oscuro"] .ajustes .fila--falta .fila__texto span,
+html[data-tema="oscuro"] .ajustes .falta__icono { color: #fbbf24; }
+html[data-tema="oscuro"] .ajustes .fila__accion--falta { color: #fff; }
 html[data-tema="oscuro"] .ajustes .formulario__error { color: #ef9a9a; }
 html[data-tema="oscuro"] .ajustes .ajustes__cerrar { color: #f0e6d8; }
 </style>

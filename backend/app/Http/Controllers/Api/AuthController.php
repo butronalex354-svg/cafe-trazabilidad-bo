@@ -234,14 +234,18 @@ class AuthController extends Controller
         $validator = Validator::make($request->all(), [
             'nombre' => 'required|string|max:150',
             'email' => 'required|email|max:150|unique:usuario,email,' . $usuario->id,
-            'telefono' => 'nullable|string|max:20',
+            // Solo numeros (puede venir con +591, espacios o guiones).
+            'telefono' => ['nullable', 'string', 'max:20', 'regex:/^\+?[0-9][0-9 \-]{5,18}[0-9]$/'],
             'entidad_verificadora' => 'nullable|string|max:150',
             'acreditacion' => 'nullable|string|max:100',
+        ], [
+            'telefono.regex' => 'Escribe un celular válido: solo números, por ejemplo 71234567.',
+            'email.unique' => 'Ese correo ya lo usa otra cuenta.',
         ]);
 
         if ($validator->fails()) {
             return response()->json([
-                'message' => 'Datos invalidos.',
+                'message' => $validator->errors()->first('telefono') ?: $validator->errors()->first('email') ?: 'Datos invalidos.',
                 'errors' => $validator->errors(),
             ], 422);
         }
@@ -260,6 +264,12 @@ class AuthController extends Controller
         }
 
         $usuario->update($datos);
+
+        // El productor tiene el celular tambien en su registro de productor
+        // (es el que se usa para contactarlo): se mantienen iguales.
+        if ($usuario->rol === 'productor' && $usuario->productor && $request->filled('telefono')) {
+            $usuario->productor->update(['telefono' => $request->input('telefono')]);
+        }
 
         \App\Models\Auditoria::registrar($usuario->id, $usuario->id, 'editar_cuenta', "Editó sus propios datos de cuenta.");
 

@@ -5,12 +5,17 @@ import { getToken, getUser, setAuth, clearAuth, updateStoredUser } from '@/utils
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     token: getToken(),
-    user: getUser()
+    user: getUser(),
+    // Panel de Ajustes: datos de la cuenta, "tu trabajo" y lo que falta anotar
+    resumenCuenta: null
   }),
 
   getters: {
     isAuthenticated: (state) => !!state.token,
-    rol: (state) => state.user?.rol || null
+    rol: (state) => state.user?.rol || null,
+    // Lo que la persona todavia no anoto (celular; el verificador ademas su
+    // entidad y acreditacion). Mientras falte algo, el sistema le avisa.
+    datosFaltantes: (state) => state.resumenCuenta?.faltantes || []
   },
 
   actions: {
@@ -50,6 +55,13 @@ export const useAuthStore = defineStore('auth', {
         direccion: datosProductor.direccion
       })
       return data.message
+    },
+
+    async cargarResumen () {
+      const { data } = await api.get('/me/resumen')
+      this.resumenCuenta = data
+      this.guardarUsuario(data.user)
+      return data
     },
 
     // Datos frescos de la cuenta (por ejemplo desde el panel de Ajustes)
@@ -98,6 +110,7 @@ export const useAuthStore = defineStore('auth', {
       }
       this.token = null
       this.user = null
+      this.resumenCuenta = null
       clearAuth()
     }
   }

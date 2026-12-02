@@ -32,8 +32,10 @@
         </q-btn>
 
         <!-- Ajustes: panel completo (como en AutoMaster), ver components/PanelAjustes.vue -->
-        <q-btn flat dense round icon="settings" class="q-ml-xs" aria-label="Ajustes" @click="dlgAjustes = true">
-          <q-tooltip>Ajustes</q-tooltip>
+        <q-btn flat dense round icon="settings" class="q-ml-xs" aria-label="Ajustes" @click="abrirAjustes()">
+          <!-- Puntito: le falta registrar algo (celular, etc.) -->
+          <q-badge v-if="auth.datosFaltantes.length" color="amber-8" floating rounded class="punto-falta" />
+          <q-tooltip>{{ auth.datosFaltantes.length ? textoFaltantes(auth.datosFaltantes) : 'Ajustes' }}</q-tooltip>
         </q-btn>
       </q-toolbar>
     </q-header>
@@ -101,7 +103,7 @@
           <div class="panel-separador"></div>
 
           <div class="panel-pie">
-            <div class="nav-item" :class="{ 'nav-item--mini': miniState }" role="button" tabindex="0" @click="dlgAjustes = true" @keydown.enter="dlgAjustes = true">
+            <div class="nav-item" :class="{ 'nav-item--mini': miniState }" role="button" tabindex="0" @click="abrirAjustes()" @keydown.enter="abrirAjustes()">
               <q-icon name="o_account_circle" size="20px" class="nav-item-icono" />
               <span v-if="!miniState" class="nav-item-label">{{ auth.user?.nombre || 'Mi cuenta' }}</span>
               <q-tooltip v-if="miniState" anchor="center right" self="center left" class="bg-brown-9 text-body2">Mi cuenta</q-tooltip>
@@ -131,6 +133,7 @@
 
     <PanelAjustes
       v-model="dlgAjustes"
+      :editar="campoAjustes"
       :tamano-texto="tamanoTexto"
       :tema="tema"
       :opciones-tamano="opcionesTamano"
@@ -197,6 +200,7 @@ import { api } from '@/boot/axios'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import BarraCelular from '@/components/BarraCelular.vue'
 import PanelAjustes from '@/components/PanelAjustes.vue'
+import { textoFaltantes, motivoFaltantes } from '@/utils/datosFaltantes'
 
 const auth = useAuthStore()
 const calidad = useCalidadStore()
@@ -449,6 +453,47 @@ function proximamente () {
 
 // Panel de Ajustes (cuenta, contraseña, tu trabajo, avisos, apariencia...)
 const dlgAjustes = ref(false)
+const campoAjustes = ref(null) // abrir directo un dato para completarlo (ej. 'telefono')
+
+function abrirAjustes (campo = null) {
+  campoAjustes.value = campo
+  dlgAjustes.value = true
+}
+
+watch(dlgAjustes, abierto => { if (!abierto) campoAjustes.value = null })
+
+// Si le falta registrar algo (celular; el verificador ademas su entidad y
+// acreditacion), se le avisa una vez cada vez que entra al sistema, con un
+// boton que abre Ajustes directo en ese dato. El puntito del engranaje y el
+// recuadro de Ajustes siguen hasta que lo complete.
+async function revisarDatosFaltantes () {
+  if (!auth.user || auth.user.debe_cambiar_password) return
+  try {
+    await auth.cargarResumen()
+  } catch {
+    return
+  }
+  const faltantes = auth.datosFaltantes
+  const clave = `aviso_datos_${auth.user?.id}`
+  let avisado = false
+  try { avisado = sessionStorage.getItem(clave) === '1' } catch { /* sin almacenamiento */ }
+  if (!faltantes.length || avisado) return
+  try { sessionStorage.setItem(clave, '1') } catch { /* sin almacenamiento */ }
+  $q.notify({
+    type: 'warning',
+    icon: 'warning_amber',
+    message: textoFaltantes(faltantes) + '.',
+    caption: motivoFaltantes(auth.rol),
+    timeout: 10000,
+    position: 'top',
+    actions: [
+      { label: 'Agregar ahora', color: 'brown-9', noCaps: true, handler: () => abrirAjustes(faltantes[0]) },
+      { label: 'Después', color: 'brown-9', noCaps: true }
+    ]
+  })
+}
+
+onMounted(() => { setTimeout(revisarDatosFaltantes, 1200) })
 
 async function cerrarSesion () {
   await auth.logout()
@@ -554,6 +599,24 @@ const ayudaRol = computed(() => ayudaPorRol[auth.rol] || [])
    color plano tampoco), "suavecito" pero con combinacion como se pidio. */
 .bg-drawer-cafe {
   background: var(--gradiente-oscuro);
+}
+
+.punto-falta {
+  width: 10px;
+  height: 10px;
+  min-height: 10px;
+  padding: 0;
+  top: 2px;
+  right: 2px;
+  box-shadow: 0 0 0 2px #2a1f18;
+  animation: latido-falta 2s ease-in-out infinite;
+}
+@keyframes latido-falta {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.25); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .punto-falta { animation: none; }
 }
 
 .brand-logo-header {

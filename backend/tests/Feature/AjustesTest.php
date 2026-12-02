@@ -64,6 +64,49 @@ class AjustesTest extends TestCase
             ->assertJsonPath('trabajo.revisados', 0);
     }
 
+    public function test_avisa_lo_que_falta_registrar_y_usa_el_celular_del_registro_de_productor(): void
+    {
+        // Productor que anoto su celular al registrarse (queda en su registro de productor)
+        $usuario = User::factory()->create(['telefono' => null]);
+        $productor = Productor::create(['usuario_id' => $usuario->id, 'nombre_completo' => $usuario->nombre, 'telefono' => '70011122']);
+
+        $this->actingAs($usuario, 'sanctum')->getJson('/api/me/resumen')
+            ->assertJsonPath('cuenta.celular', '70011122')
+            ->assertJsonPath('faltantes', []);
+
+        // Sin celular en ningun lado: se le avisa
+        $productor->update(['telefono' => '']);
+        $this->actingAs($usuario, 'sanctum')->getJson('/api/me/resumen')
+            ->assertJsonPath('cuenta.celular', null)
+            ->assertJsonPath('faltantes', ['telefono']);
+
+        // Lo registra desde Ajustes: queda en la cuenta y en su registro de productor
+        $this->actingAs($usuario, 'sanctum')->putJson('/api/me', ['nombre' => $usuario->nombre, 'email' => $usuario->email, 'telefono' => '71234567'])
+            ->assertStatus(200);
+        $this->assertSame('71234567', $usuario->fresh()->telefono);
+        $this->assertSame('71234567', $productor->fresh()->telefono);
+        $this->actingAs($usuario, 'sanctum')->getJson('/api/me/resumen')->assertJsonPath('faltantes', []);
+
+        // Verificador sin entidad ni acreditacion
+        $verificador = User::factory()->verificador()->create(['telefono' => '72223334']);
+        $this->actingAs($verificador, 'sanctum')->getJson('/api/me/resumen')
+            ->assertJsonPath('faltantes', ['entidad_verificadora', 'acreditacion']);
+    }
+
+    public function test_rechaza_un_celular_mal_escrito(): void
+    {
+        $usuario = User::factory()->administrador()->create();
+
+        foreach (['hola', '12', '7123abc4'] as $malo) {
+            $this->actingAs($usuario, 'sanctum')->putJson('/api/me', ['nombre' => 'Admin', 'email' => $usuario->email, 'telefono' => $malo])
+                ->assertStatus(422)
+                ->assertJsonPath('message', 'Escribe un celular válido: solo números, por ejemplo 71234567.');
+        }
+
+        $this->actingAs($usuario, 'sanctum')->putJson('/api/me', ['nombre' => 'Admin', 'email' => $usuario->email, 'telefono' => '+591 71234567'])
+            ->assertStatus(200);
+    }
+
     public function test_al_cambiar_la_contrasena_se_cierran_las_otras_sesiones(): void
     {
         $usuario = User::factory()->create(['password' => 'Vieja2026abc']);
