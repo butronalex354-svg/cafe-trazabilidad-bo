@@ -59,6 +59,17 @@
 
       <!-- Mi ubicación en tiempo real (como en Google Maps) -->
       <div class="controles-gps">
+        <!-- Volver a lo importante (la parcela, la ruta) si uno se alejo o se perdio -->
+        <button
+          v-if="textoVolver"
+          type="button"
+          class="boton-gps"
+          :aria-label="textoVolver"
+          :title="textoVolver"
+          @click="emit('volver')"
+        >
+          <q-icon name="center_focus_strong" size="18px" aria-hidden="true" />
+        </button>
         <button
           v-if="textoMarcarAqui && estadoGps === 'activo'"
           type="button"
@@ -107,6 +118,7 @@ const props = defineProps({
   // en los de solo ver, recien cuando la persona toca "Ir a mi ubicación".
   gpsAlInicio: { type: Boolean, default: false },
   textoMarcarAqui: { type: String, default: '' }, // ej. "Marcar mi parcela aquí"
+  textoVolver: { type: String, default: '' }, // ej. "Volver a la parcela": boton para re-encuadrar
   centro: { type: Array, default: () => [-16.0, -67.6] }, // Yungas de La Paz
   zoom: { type: Number, default: 8 },
   ruedaZoom: { type: Boolean, default: true },
@@ -133,7 +145,7 @@ const TEXTOS = {
 }
 const tx = computed(() => TEXTOS[props.idioma] || TEXTOS.es)
 
-const emit = defineEmits(['listo', 'resultado', 'marcar-aqui'])
+const emit = defineEmits(['listo', 'resultado', 'marcar-aqui', 'volver'])
 
 // Capas gratis y sin API key (con su atribución, como piden sus reglas de uso).
 // En los Yungas, Esri tiene fotos hasta el nivel 17; desde el 18 muestra un

@@ -4,7 +4,7 @@
       <!-- El mismo mapa de todo el sistema (diseño de AutoMaster): tipo de mapa,
            "mi ubicación" en tiempo real y el pin de la parcela -->
       <div ref="mapEl" class="map-view-el">
-        <MapaCafe :height="altura + 'px'" :centro="[coords.lat, coords.lng]" :zoom="15" :rueda-zoom="false" :idioma="idioma" @listo="alEstarListo" />
+        <MapaCafe :height="altura + 'px'" :centro="[coords.lat, coords.lng]" :zoom="15" :idioma="idioma" :texto-volver="idioma === 'en' ? 'Back to the farm' : 'Volver a la parcela'" @listo="alEstarListo" @volver="volver" />
       </div>
       <div v-if="leyenda" class="map-view-leyenda">
         <span class="muestra" :class="tieneBorde ? 'muestra--borde' : 'muestra--aprox'"></span>
@@ -114,6 +114,12 @@ function redibujar () {
   encuadrar()
 }
 function marcarInteraccion () { usuarioMovio = true }
+// boton "Volver a la parcela": la vuelve a encuadrar aunque la persona haya movido el mapa
+function volver () {
+  if (!map) return
+  if (limitesZona) map.fitBounds(limitesZona, { padding: [24, 24], maxZoom: 18 })
+  else if (coords.value) map.setView([coords.value.lat, coords.value.lng], 17)
+}
 
 onBeforeUnmount(() => {
   if (resizeObserver) resizeObserver.disconnect()

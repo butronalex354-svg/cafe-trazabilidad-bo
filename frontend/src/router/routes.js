@@ -60,6 +60,8 @@ const routes = [
     children: [
       { path: '', component: () => import('@/pages/AdministradorPage.vue') },
       { path: 'auditoria', component: () => import('@/pages/AuditoriaPage.vue') },
+      // Todo lo hecho por dia/mes/año (descargable) y la copia de seguridad completa
+      { path: 'archivo', component: () => import('@/pages/ArchivoPage.vue') },
       { path: 'exportacion', component: () => import('@/pages/ExportacionPage.vue') },
       { path: 'reclamos', component: () => import('@/pages/ReclamosPage.vue') },
       { path: 'buscar', component: () => import('@/pages/BuscarLotesPage.vue') },

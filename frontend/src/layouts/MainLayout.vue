@@ -445,7 +445,8 @@ const itemsMenu = computed(() => {
       { label: 'Buscar lotes', detalle: 'Búsqueda general', icono: 'travel_explore', ruta: '/administrador/buscar', grupo: 1 },
       { label: 'Reclamos', detalle: 'Reclamos de compradores', icono: 'support_agent', ruta: '/administrador/reclamos', grupo: 2, badge: admin.reclamosPendientes || null },
       { label: 'Exportación', detalle: 'Autorizar lotes verificados', icono: 'local_shipping', ruta: '/administrador/exportacion', grupo: 2, badge: admin.lotesParaExportar.length || null },
-      { label: 'Auditoría', detalle: 'Historial de cambios', icono: 'history', ruta: '/administrador/auditoria', grupo: 3 }
+      { label: 'Auditoría', detalle: 'Historial de cambios', icono: 'history', ruta: '/administrador/auditoria', grupo: 3 },
+      { label: 'Archivo', detalle: 'Todo lo hecho por fechas', icono: 'folder_open', ruta: '/administrador/archivo', grupo: 3 }
     ]
   }
   if (auth.rol === 'verificador') {

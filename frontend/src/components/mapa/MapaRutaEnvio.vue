@@ -1,6 +1,6 @@
 <template>
   <div ref="raiz">
-    <MapaCafe :height="height" :centro="[-16.5, -66.5]" :zoom="4" :rueda-zoom="false" :idioma="idioma" @listo="alEstarListo" />
+    <MapaCafe :height="height" :centro="[-16.5, -66.5]" :zoom="4" :idioma="idioma" :texto-volver="t.verRuta" @listo="alEstarListo" @volver="verRuta" />
     <div class="leyenda-ruta">
       <span><span class="muestra-pin"></span>{{ t.origen }}</span>
       <span><span class="muestra-etapa">1</span>{{ t.etapas }}</span>
@@ -32,8 +32,8 @@ const props = defineProps({
 })
 
 const TEXTOS = {
-  es: { origen: 'Parcela de origen', etapas: 'Etapas del envío', destino: 'Destino', sinPuntos: 'Todavía no hay puntos GPS cargados en el envío.' },
-  en: { origen: 'Farm of origin', etapas: 'Shipping stages', destino: 'Destination', sinPuntos: 'No GPS points have been recorded for this shipment yet.' }
+  es: { verRuta: 'Ver toda la ruta', origen: 'Parcela de origen', etapas: 'Etapas del envío', destino: 'Destino', sinPuntos: 'Todavía no hay puntos GPS cargados en el envío.' },
+  en: { verRuta: 'Show the whole route', origen: 'Farm of origin', etapas: 'Shipping stages', destino: 'Destination', sinPuntos: 'No GPS points have been recorded for this shipment yet.' }
 }
 const t = computed(() => TEXTOS[props.idioma] || TEXTOS.es)
 
@@ -102,6 +102,12 @@ function encuadrar () {
   if (!mapaActual || !limites || usuarioMovio || !(raiz.value?.clientWidth > 0)) return
   if (limites.getNorthEast().equals(limites.getSouthWest())) mapaActual.setView(limites.getCenter(), 10, { animate: false })
   else mapaActual.fitBounds(limites, { padding: [36, 36], maxZoom: 12, animate: false })
+}
+// boton "Ver toda la ruta": vuelve a encuadrar aunque la persona haya movido el mapa
+function verRuta () {
+  if (!mapaActual || !limites) return
+  if (limites.getNorthEast().equals(limites.getSouthWest())) mapaActual.setView(limites.getCenter(), 10)
+  else mapaActual.fitBounds(limites, { padding: [36, 36], maxZoom: 12 })
 }
 onBeforeUnmount(() => { observador?.disconnect(); mapaActual = null })
 </script>

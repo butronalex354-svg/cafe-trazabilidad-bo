@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AdministradorController;
 use App\Http\Controllers\Api\AlertaController;
+use App\Http\Controllers\Api\ArchivoController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CatalogoController;
 use App\Http\Controllers\Api\ClimaController;
@@ -108,6 +109,9 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         Route::delete('/administrador/usuarios/{id}', [AdministradorController::class, 'eliminarUsuario']);
         Route::get('/administrador/reportes', [AdministradorController::class, 'reportes']);
         Route::get('/administrador/auditoria', [AdministradorController::class, 'auditoria']);
+        // Archivo: todo lo hecho en un dia/mes/año, y la copia de seguridad completa (pide la contraseña del admin)
+        Route::get('/administrador/archivo', [ArchivoController::class, 'periodo']);
+        Route::post('/administrador/respaldo', [ArchivoController::class, 'respaldo'])->middleware('throttle:3,1');
         Route::get('/administrador/lotes-para-exportar', [AdministradorController::class, 'lotesParaExportar']);
         Route::put('/administrador/lotes/{id}/autorizar-exportacion', [AdministradorController::class, 'autorizarExportacion']);
         Route::get('/administrador/lotes-exportados', [AdministradorController::class, 'lotesExportados']);
