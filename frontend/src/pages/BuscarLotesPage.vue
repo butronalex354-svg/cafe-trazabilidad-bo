@@ -150,11 +150,13 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { useAdministradorStore } from '@/stores/administrador'
 import ParcelaMapView from '@/components/ParcelaMapView.vue'
 import { aFecha } from '@/utils/fechas'
 
 const admin = useAdministradorStore()
+const route = useRoute()
 
 const filtros = ref({ q: '', estado_verificacion: null, estado_inventario: null, desde: '' })
 
@@ -202,7 +204,7 @@ function formatearFecha (fecha) {
 }
 
 function buscar () {
-  admin.buscarLotes({
+  return admin.buscarLotes({
     q: filtros.value.q || undefined,
     estado_verificacion: filtros.value.estado_verificacion || undefined,
     estado_inventario: filtros.value.estado_inventario || undefined,
@@ -215,5 +217,14 @@ function limpiar () {
   buscar()
 }
 
-onMounted(buscar)
+// Desde la Auditoría ("Abrir el lote") se llega con ?codigo=LOTE-...: se busca
+// ese lote y se abre su detalle directamente.
+onMounted(async () => {
+  const codigo = route.query.codigo ? String(route.query.codigo) : ''
+  if (!codigo) return buscar()
+  filtros.value.q = codigo
+  await buscar()
+  const lote = admin.resultadosBusqueda.find(l => l.codigo_trazabilidad === codigo)
+  if (lote) abrirDetalle(lote)
+})
 </script>

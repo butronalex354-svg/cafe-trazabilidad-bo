@@ -16,11 +16,14 @@ class Auditoria extends Model
         'usuario_afectado_id',
         'accion',
         'descripcion',
+        'datos',
         'created_at',
     ];
 
     protected $casts = [
         'created_at' => 'datetime',
+        // { lote, tabla, registro_id, cambios: [{campo, antes, despues}], valores: [{campo, valor}] }
+        'datos' => 'array',
     ];
 
     public function usuario(): BelongsTo
@@ -36,13 +39,14 @@ class Auditoria extends Model
     /**
      * Atajo para registrar una entrada de auditoria desde cualquier controller.
      */
-    public static function registrar(?int $usuarioId, ?int $usuarioAfectadoId, string $accion, string $descripcion): void
+    public static function registrar(?int $usuarioId, ?int $usuarioAfectadoId, string $accion, string $descripcion, ?array $datos = null): void
     {
         static::create([
             'usuario_id' => $usuarioId,
             'usuario_afectado_id' => $usuarioAfectadoId,
             'accion' => $accion,
             'descripcion' => $descripcion,
+            'datos' => $datos ?: null,
             'created_at' => now(),
         ]);
     }

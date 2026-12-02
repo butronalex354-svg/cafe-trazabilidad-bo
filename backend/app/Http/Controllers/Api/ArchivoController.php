@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Auditoria;
+use App\Support\AuditoriaLegible;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -127,8 +128,14 @@ class ArchivoController extends Controller
 
         $acciones = $enHoras(DB::table('auditoria as a')->leftJoin('usuario as u', 'u.id', '=', 'a.usuario_id'), 'a.created_at')
             ->orderBy('a.created_at')->limit(self::MAXIMO_FILAS)
-            ->get(['a.created_at', 'a.accion', 'a.descripcion', 'u.nombre as por'])
-            ->map(fn ($a) => ['fecha' => $hora($a->created_at), 'accion' => $a->accion, 'descripcion' => $a->descripcion, 'por' => $a->por ?? 'Sistema']);
+            ->get(['a.created_at', 'a.accion', 'a.descripcion', 'a.datos', 'u.nombre as por'])
+            // Las entradas viejas ("Se creó el registro #9 en la tabla ...") salen con texto claro.
+            ->map(fn ($a) => [
+                'fecha' => $hora($a->created_at),
+                'accion' => $a->accion,
+                'descripcion' => AuditoriaLegible::legible($a->accion, $a->descripcion, $a->datos ? json_decode($a->datos, true) : null)[0],
+                'por' => $a->por ?? 'Sistema',
+            ]);
 
         $secciones = compact('lotes', 'verificaciones', 'exportaciones', 'envios', 'diagnosticos', 'controles', 'procesamiento', 'observaciones', 'reclamos', 'cuentas', 'acciones');
 

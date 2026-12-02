@@ -159,7 +159,7 @@
             <template v-slot:append>
               <q-icon name="event" class="cursor-pointer">
                 <q-popup-proxy cover transition-show="scale" transition-hide="scale">
-                  <q-date v-model="formCosecha.fecha" mask="YYYY-MM-DD" color="brown-8" today-btn minimal>
+                  <q-date v-model="formCosecha.fecha" mask="YYYY-MM-DD" color="brown-8" today-btn minimal :options="diasPermitidos()" :navigation-max-year-month="mesActual()">
                     <div class="row items-center justify-end">
                       <q-btn v-close-popup label="Cerrar" color="brown-8" flat />
                     </div>
@@ -220,7 +220,7 @@ import { useQuasar } from 'quasar'
 import { useRoute } from 'vue-router'
 import { useProduccionStore } from '@/stores/produccion'
 import { api } from '@/boot/axios'
-import { aFecha } from '@/utils/fechas'
+import { aFecha, diasPermitidos, mesActual } from '@/utils/fechas'
 
 const $q = useQuasar()
 const route = useRoute()

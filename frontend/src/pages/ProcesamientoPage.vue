@@ -89,7 +89,7 @@
             <template v-slot:append>
               <q-icon name="event" class="cursor-pointer">
                 <q-popup-proxy cover transition-show="scale" transition-hide="scale">
-                  <q-date v-model="formEtapa.fecha" mask="YYYY-MM-DD" color="brown-8" today-btn minimal>
+                  <q-date v-model="formEtapa.fecha" mask="YYYY-MM-DD" color="brown-8" today-btn minimal :options="diasDelLote" :navigation-max-year-month="mesActual()">
                     <div class="row items-center justify-end">
                       <q-btn v-close-popup label="Cerrar" color="brown-8" flat />
                     </div>
@@ -115,7 +115,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { useQuasar } from 'quasar'
 import { useProduccionStore } from '@/stores/produccion'
 import { useProcesamientoStore } from '@/stores/procesamiento'
-import { aFecha } from '@/utils/fechas'
+import { aFecha, diasPermitidos, mesActual } from '@/utils/fechas'
 
 const $q = useQuasar()
 const produccion = useProduccionStore()
@@ -142,6 +142,11 @@ const opcionesParcela = computed(() =>
 
 const cosechasDeParcela = computed(() =>
   produccion.cosechas.filter(c => c.parcela_id === parcelaSeleccionada.value)
+)
+
+// Una etapa no puede ser de antes de la cosecha del lote ni del futuro.
+const diasDelLote = computed(() =>
+  diasPermitidos(produccion.cosechas.find(c => c.id === loteSeleccionado.value)?.fecha)
 )
 
 const opcionesLote = computed(() =>

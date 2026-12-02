@@ -13,7 +13,9 @@ use App\Models\Parcela;
 use App\Models\Reclamo;
 use App\Models\User;
 use App\Models\Verificacion;
+use App\Support\AuditoriaLegible;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -421,28 +423,84 @@ class AdministradorController extends Controller
     }
 
     /**
-     * Historial de auditoria (RF27): quien modifico que informacion y cuando.
-     * Por ahora cubre las acciones sobre cuentas de usuario (crear, aprobar,
-     * rechazar, desactivar, reactivar, editar datos propios).
+     * Historial de auditoria (RF27): quien hizo que y cuando (cuentas,
+     * parcelas, lotes, procesamiento, calidad, verificacion, exportacion,
+     * envios, reclamos y copias de seguridad).
+     * Filtros: ?buscar=texto&desde=AAAA-MM-DD&hasta=AAAA-MM-DD&tipo=...&pagina=1
+     * De a 20 por pagina (boton "Ver más" en la pantalla).
      */
     #[OA\Get(
         path: '/administrador/auditoria',
         summary: 'Historial de auditoría (RF27)',
-        description: 'Quién modificó qué y cuándo: altas, aprobaciones, rechazos, desactivaciones y ediciones de cuenta.',
+        description: 'Quién hizo qué y cuándo, con búsqueda por texto, rango de fechas (hora de Bolivia), tipo y páginas de 20.',
         tags: ['Administrador'],
         security: [['sanctum' => []]],
-        responses: [new OA\Response(response: 200, description: 'Últimos 200 registros de auditoría'), new OA\Response(response: 403, description: 'No es Administrador')]
+        parameters: [
+            new OA\Parameter(name: 'buscar', in: 'query', required: false, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'desde', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')),
+            new OA\Parameter(name: 'hasta', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')),
+            new OA\Parameter(name: 'tipo', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['cuentas', 'lotes', 'procesamiento', 'verificacion', 'exportacion', 'respaldos'])),
+            new OA\Parameter(name: 'pagina', in: 'query', required: false, schema: new OA\Schema(type: 'integer', minimum: 1)),
+        ],
+        responses: [new OA\Response(response: 200, description: '{ registros, total, pagina, hay_mas }'), new OA\Response(response: 403, description: 'No es Administrador')]
     )]
     public function auditoria(Request $request)
     {
         $this->verificarAdministrador($request);
 
-        $registros = Auditoria::with(['usuario:id,nombre,email', 'usuarioAfectado:id,nombre,email'])
-            ->orderByDesc('created_at')
-            ->limit(200)
-            ->get();
+        $validator = Validator::make($request->all(), [
+            'buscar' => 'nullable|string|max:100',
+            'desde' => 'nullable|date_format:Y-m-d',
+            'hasta' => 'nullable|date_format:Y-m-d' . ($request->filled('desde') ? '|after_or_equal:desde' : ''),
+            'tipo' => 'nullable|in:' . implode(',', array_keys(AuditoriaLegible::TIPOS)),
+            'pagina' => 'nullable|integer|min:1',
+        ], [
+            'hasta.after_or_equal' => 'La fecha "Hasta" no puede ser anterior a "Desde".',
+        ]);
 
-        return response()->json($registros);
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
+
+        // Las fechas que elige el administrador son de Bolivia; created_at esta en UTC.
+        $zona = config('app.zona_local');
+
+        $consulta = Auditoria::query()
+            ->when($request->filled('desde'), fn ($q) => $q->where('created_at', '>=', Carbon::parse($request->desde, $zona)->startOfDay()->utc()))
+            ->when($request->filled('hasta'), fn ($q) => $q->where('created_at', '<=', Carbon::parse($request->hasta, $zona)->endOfDay()->utc()))
+            ->when($request->filled('tipo'), fn ($q) => AuditoriaLegible::filtrarTipo($q, $request->tipo))
+            ->when($request->filled('buscar'), function ($q) use ($request) {
+                $texto = '%' . addcslashes(trim($request->buscar), '%_\\') . '%';
+                $persona = fn ($u) => $u->where('nombre', 'like', $texto)->orWhere('email', 'like', $texto);
+                $q->where(fn ($w) => $w->where('descripcion', 'like', $texto)
+                    ->orWhere('accion', 'like', $texto)
+                    ->orWhereHas('usuario', $persona)
+                    ->orWhereHas('usuarioAfectado', $persona));
+            });
+
+        $porPagina = 20;
+        $pagina = max(1, (int) $request->integer('pagina', 1));
+        $total = (clone $consulta)->count();
+
+        AuditoriaLegible::olvidar();
+        $registros = $consulta
+            ->with(['usuario:id,nombre,email,rol', 'usuarioAfectado:id,nombre,email,rol'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->skip(($pagina - 1) * $porPagina)
+            ->take($porPagina)
+            ->get()
+            ->each(function (Auditoria $r) {
+                // Las entradas viejas ("Se creó el registro #9 en la tabla ...") se muestran claras.
+                [$r->descripcion, $r->datos] = AuditoriaLegible::legible($r->accion, $r->descripcion, $r->datos);
+            });
+
+        return response()->json([
+            'registros' => $registros,
+            'total' => $total,
+            'pagina' => $pagina,
+            'hay_mas' => $pagina * $porPagina < $total,
+        ]);
     }
 
     /**
@@ -556,7 +614,16 @@ class AdministradorController extends Controller
             ]));
         });
 
-        Auditoria::registrar($request->user()->id, null, 'autorizar_exportacion', "Autorizó la exportación del lote {$cosecha->codigo_trazabilidad} a {$request->ciudad_destino}, {$request->pais_destino}.");
+        $transporte = ['camion' => 'Camión', 'barco' => 'Barco', 'avion' => 'Avión'][$request->medio_transporte];
+        Auditoria::registrar($request->user()->id, null, 'autorizar_exportacion',
+            "Autorizó la exportación del lote {$cosecha->codigo_trazabilidad} a {$request->ciudad_destino}, {$request->pais_destino}.",
+            ['lote' => $cosecha->codigo_trazabilidad, 'valores' => array_values(array_filter([
+                ['campo' => 'País de destino', 'valor' => $request->pais_destino],
+                ['campo' => 'Ciudad o puerto', 'valor' => $request->ciudad_destino],
+                ['campo' => 'Comprador', 'valor' => $request->comprador],
+                ['campo' => 'Transporte', 'valor' => $transporte],
+                $request->numero_guia ? ['campo' => 'Número de guía', 'valor' => $request->numero_guia] : null,
+            ]))]);
 
         return response()->json([
             'message' => 'Exportación autorizada.',
@@ -664,7 +731,16 @@ class AdministradorController extends Controller
         ]);
 
         $donde = $request->lugar ? " en {$request->lugar}" : '';
-        Auditoria::registrar($request->user()->id, null, 'agregar_estado_envio', "Actualizó el envío del lote {$cosecha->codigo_trazabilidad} a \"{$request->estado}\"{$donde}.");
+        $estado = AuditoriaLegible::ESTADOS_ENVIO[$request->estado];
+        Auditoria::registrar($request->user()->id, null, 'agregar_estado_envio',
+            "Actualizó el envío del lote {$cosecha->codigo_trazabilidad} a \"{$estado}\"{$donde}.",
+            ['lote' => $cosecha->codigo_trazabilidad, 'valores' => array_values(array_filter([
+                ['campo' => 'Estado', 'valor' => $estado],
+                ['campo' => 'Fecha', 'valor' => Carbon::parse($request->fecha)->format('d/m/Y')],
+                $request->lugar ? ['campo' => 'Lugar', 'valor' => $request->lugar] : null,
+                $request->filled('lat') ? ['campo' => 'Coordenadas', 'valor' => round((float) $request->lat, 6) . ', ' . round((float) $request->lng, 6)] : null,
+                $request->nota ? ['campo' => 'Nota', 'valor' => $request->nota] : null,
+            ]))]);
 
         return response()->json(['message' => 'Estado de envío agregado.', 'envio' => $envio], 201);
     }
@@ -713,7 +789,9 @@ class AdministradorController extends Controller
         $reclamo = Reclamo::findOrFail($id);
         $reclamo->update(['estado' => 'atendido']);
 
-        Auditoria::registrar($request->user()->id, null, 'atender_reclamo', "Marcó como atendido el reclamo #{$reclamo->id} del lote {$reclamo->cosecha->codigo_trazabilidad}.");
+        Auditoria::registrar($request->user()->id, null, 'atender_reclamo',
+            "Marcó como atendido el reclamo #{$reclamo->id} del lote {$reclamo->cosecha->codigo_trazabilidad}.",
+            ['lote' => $reclamo->cosecha->codigo_trazabilidad]);
 
         return response()->json(['message' => 'Reclamo marcado como atendido.', 'reclamo' => $reclamo->fresh()]);
     }

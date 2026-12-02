@@ -18,3 +18,18 @@ export function hoyISO () {
   const f = new Date()
   return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`
 }
+
+// Para <q-date :options="...">: solo deja elegir dias entre "minimo" (por
+// ejemplo la fecha de la cosecha del lote) y hoy. Quasar le pasa a la funcion
+// cada dia como 'AAAA/MM/DD'. El servidor revisa lo mismo; esto es para que el
+// productor ni siquiera pueda tocar un dia invalido en el calendario.
+export function diasPermitidos (minimo = null) {
+  const min = (minimo ? String(minimo).slice(0, 10) : '2000-01-01').replace(/-/g, '/')
+  const max = hoyISO().replace(/-/g, '/')
+  return dia => dia >= min && dia <= max
+}
+
+// Para <q-date :navigation-max-year-month>: no avanzar a meses futuros.
+export function mesActual () {
+  return hoyISO().slice(0, 7).replace('-', '/')
+}

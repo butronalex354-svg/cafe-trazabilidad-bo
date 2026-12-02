@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Api\Concerns\ResuelveProductorAutenticado;
+use App\Http\Controllers\Api\Concerns\ValidaFechas;
 use App\Http\Controllers\Controller;
 use App\Models\Observacion;
 use Illuminate\Http\Request;
@@ -12,7 +13,7 @@ use OpenApi\Attributes as OA;
 
 class ObservacionController extends Controller
 {
-    use ResuelveProductorAutenticado;
+    use ResuelveProductorAutenticado, ValidaFechas;
 
     /**
      * RF05: listar las observaciones del productor autenticado.
@@ -69,16 +70,13 @@ class ObservacionController extends Controller
 
         $validator = Validator::make($request->all(), [
             'parcela_id' => 'required|integer',
-            'fecha' => 'required|date_format:Y-m-d|after_or_equal:2000-01-01|before_or_equal:2100-12-31',
+            'fecha' => $this->reglaFechaPasada(),
             'nota' => 'required|string|max:2000',
             'foto' => 'nullable|image|max:5120', // 5MB
-        ]);
+        ], $this->mensajesFecha());
 
         if ($validator->fails()) {
-            return response()->json([
-                'message' => 'Datos invalidos.',
-                'errors' => $validator->errors(),
-            ], 422);
+            return $this->respuestaInvalida($validator);
         }
 
         $parcela = $productor->parcelas()->find($request->parcela_id);
@@ -131,16 +129,13 @@ class ObservacionController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'fecha' => 'required|date_format:Y-m-d|after_or_equal:2000-01-01|before_or_equal:2100-12-31',
+            'fecha' => $this->reglaFechaPasada(),
             'nota' => 'required|string|max:2000',
             'foto' => 'nullable|image|max:5120', // 5MB
-        ]);
+        ], $this->mensajesFecha());
 
         if ($validator->fails()) {
-            return response()->json([
-                'message' => 'Datos invalidos.',
-                'errors' => $validator->errors(),
-            ], 422);
+            return $this->respuestaInvalida($validator);
         }
 
         $datos = [

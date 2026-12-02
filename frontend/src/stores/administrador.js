@@ -8,6 +8,10 @@ export const useAdministradorStore = defineStore('administrador', {
     usuarios: [],
     reportes: null,
     auditoria: [],
+    auditoriaTotal: 0,
+    auditoriaHayMas: false,
+    auditoriaPagina: 1,
+    cargandoAuditoria: false,
     lotesParaExportar: [],
     lotesExportados: [],
     reclamos: [],
@@ -80,9 +84,20 @@ export const useAdministradorStore = defineStore('administrador', {
       this.reportes = data
     },
 
-    async cargarAuditoria () {
-      const { data } = await api.get('/administrador/auditoria')
-      this.auditoria = data
+    // Auditoría de a 20: con "agregar" trae la página siguiente ("Ver más")
+    // y la suma a la lista; sin "agregar" empieza de nuevo con los filtros.
+    async cargarAuditoria (filtros = {}, { agregar = false } = {}) {
+      this.cargandoAuditoria = true
+      try {
+        const pagina = agregar ? this.auditoriaPagina + 1 : 1
+        const { data } = await api.get('/administrador/auditoria', { params: { ...filtros, pagina } })
+        this.auditoria = agregar ? [...this.auditoria, ...data.registros] : data.registros
+        this.auditoriaTotal = data.total
+        this.auditoriaHayMas = data.hay_mas
+        this.auditoriaPagina = data.pagina
+      } finally {
+        this.cargandoAuditoria = false
+      }
     },
 
     async cargarLotesParaExportar () {

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Api\Concerns\ResuelveProductorAutenticado;
+use App\Http\Controllers\Api\Concerns\ValidaFechas;
 use App\Http\Controllers\Controller;
 use App\Models\Cosecha;
 use Illuminate\Http\Request;
@@ -11,7 +12,7 @@ use OpenApi\Attributes as OA;
 
 class CosechaController extends Controller
 {
-    use ResuelveProductorAutenticado;
+    use ResuelveProductorAutenticado, ValidaFechas;
 
     /**
      * RF03: listar las cosechas (lotes) del productor autenticado.
@@ -69,20 +70,14 @@ class CosechaController extends Controller
 
         $validator = Validator::make($request->all(), [
             'parcela_id' => 'required|integer',
-            // La regla "date" sola no basta: Carbon reinterpreta un año mal
-            // escrito como "62026" (lo lee como 2006) en vez de rechazarlo, pero
-            // el texto original SIN corregir es el que se manda a MySQL, que si
-            // lo rechaza. "date_format:Y-m-d" exige el formato exacto de una vez.
-            'fecha' => 'required|date_format:Y-m-d|after_or_equal:2000-01-01|before_or_equal:2100-12-31',
+            // Fecha exacta AAAA-MM-DD y nunca futura (ver ValidaFechas).
+            'fecha' => $this->reglaFechaPasada(),
             'cantidad' => 'required|numeric|min:0.01',
             'variedad_cafe' => 'required|string|max:100',
-        ]);
+        ], $this->mensajesFecha());
 
         if ($validator->fails()) {
-            return response()->json([
-                'message' => 'Datos invalidos.',
-                'errors' => $validator->errors(),
-            ], 422);
+            return $this->respuestaInvalida($validator);
         }
 
         $parcela = $productor->parcelas()->find($request->parcela_id);
@@ -121,20 +116,25 @@ class CosechaController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            // La regla "date" sola no basta: Carbon reinterpreta un año mal
-            // escrito como "62026" (lo lee como 2006) en vez de rechazarlo, pero
-            // el texto original SIN corregir es el que se manda a MySQL, que si
-            // lo rechaza. "date_format:Y-m-d" exige el formato exacto de una vez.
-            'fecha' => 'required|date_format:Y-m-d|after_or_equal:2000-01-01|before_or_equal:2100-12-31',
+            // Fecha exacta AAAA-MM-DD y nunca futura (ver ValidaFechas).
+            'fecha' => $this->reglaFechaPasada(),
             'cantidad' => 'required|numeric|min:0.01',
             'variedad_cafe' => 'required|string|max:100',
-        ]);
+        ], $this->mensajesFecha());
 
         if ($validator->fails()) {
-            return response()->json([
-                'message' => 'Datos invalidos.',
-                'errors' => $validator->errors(),
-            ], 422);
+            return $this->respuestaInvalida($validator);
+        }
+
+        // La cosecha no puede quedar despues de lo que ya se hizo con el lote.
+        $primera = collect([
+            $cosecha->etapasProcesamiento()->min('fecha'),
+            $cosecha->controlesCalidad()->min('fecha'),
+        ])->filter()->min();
+
+        if ($primera && $request->fecha > substr($primera, 0, 10)) {
+            return $this->errorFecha('La cosecha no puede ser posterior a lo ya registrado del lote (procesamiento o calidad desde el '
+                . $this->formatoCorto($primera) . ').');
         }
 
         $cosecha->update($validator->validated());

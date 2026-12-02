@@ -3,7 +3,9 @@
 namespace App\Observers;
 
 use App\Models\Auditoria;
+use App\Support\AuditoriaLegible;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Log;
 
 /**
  * RF27: registro automatico de auditoria sobre las tablas principales del
@@ -16,7 +18,7 @@ class AuditoriaObserver
 {
     public function created(Model $model): void
     {
-        $this->registrar($model, 'crear', "Se creó el registro #{$model->getKey()} en la tabla {$model->getTable()}.");
+        $this->registrar($model, 'crear');
     }
 
     public function updated(Model $model): void
@@ -28,27 +30,31 @@ class AuditoriaObserver
             return;
         }
 
-        $campos = implode(', ', array_keys($cambios));
-        $this->registrar(
-            $model,
-            'actualizar',
-            "Se actualizaron los campos [{$campos}] del registro #{$model->getKey()} en la tabla {$model->getTable()}."
-        );
+        $this->registrar($model, 'actualizar');
     }
 
     public function deleted(Model $model): void
     {
-        $this->registrar($model, 'eliminar', "Se eliminó el registro #{$model->getKey()} de la tabla {$model->getTable()}.");
+        $this->registrar($model, 'eliminar');
     }
 
-    private function registrar(Model $model, string $accion, string $descripcion): void
+    private function registrar(Model $model, string $accion): void
     {
         try {
-            $usuarioId = auth()->id();
-            Auditoria::registrar($usuarioId, null, "{$accion}_{$model->getTable()}", $descripcion);
+            try {
+                // Texto claro ("Registró la etapa Despulpado del lote ...") y el
+                // detalle de que cambio (antes -> despues) para el boton "Ver".
+                [$descripcion, $datos] = AuditoriaLegible::describir($model, $accion);
+            } catch (\Throwable $e) {
+                Log::warning('Auditoria: no se pudo armar el texto claro: ' . $e->getMessage());
+                $descripcion = "Se registró un cambio ({$accion}) en {$model->getTable()} #{$model->getKey()}.";
+                $datos = null;
+            }
+
+            Auditoria::registrar(auth()->id(), null, "{$accion}_{$model->getTable()}", $descripcion, $datos);
         } catch (\Throwable $e) {
             // La auditoria nunca debe tumbar la operacion real que la origino.
-            \Illuminate\Support\Facades\Log::warning('No se pudo registrar auditoria automatica: ' . $e->getMessage());
+            Log::warning('No se pudo registrar auditoria automatica: ' . $e->getMessage());
         }
     }
 }

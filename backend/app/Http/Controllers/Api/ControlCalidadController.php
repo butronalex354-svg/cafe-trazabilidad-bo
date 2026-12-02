@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Api\Concerns\ResuelveProductorAutenticado;
+use App\Http\Controllers\Api\Concerns\ValidaFechas;
 use App\Http\Controllers\Controller;
 use App\Models\ControlCalidad;
 use Illuminate\Http\Request;
@@ -11,13 +12,13 @@ use OpenApi\Attributes as OA;
 
 class ControlCalidadController extends Controller
 {
-    use ResuelveProductorAutenticado;
+    use ResuelveProductorAutenticado, ValidaFechas;
 
     private function reglasValidacion(): array
     {
         return [
             'cosecha_id' => 'required|integer',
-            'fecha' => 'required|date_format:Y-m-d|after_or_equal:2000-01-01|before_or_equal:2100-12-31',
+            'fecha' => $this->reglaFechaPasada(),
             'humedad' => 'nullable|numeric|min:0|max:100',
             'defectos' => 'nullable|integer|min:0',
             'clasificacion' => 'nullable|in:primera,segunda,tercera,exportacion',
@@ -80,19 +81,20 @@ class ControlCalidadController extends Controller
     {
         $productor = $this->productorAutenticado($request);
 
-        $validator = Validator::make($request->all(), $this->reglasValidacion());
+        $validator = Validator::make($request->all(), $this->reglasValidacion(), $this->mensajesFecha());
 
         if ($validator->fails()) {
-            return response()->json([
-                'message' => 'Datos invalidos.',
-                'errors' => $validator->errors(),
-            ], 422);
+            return $this->respuestaInvalida($validator);
         }
 
         $cosecha = $this->cosechaPropia($productor->id, $request->integer('cosecha_id'));
 
         if (! $cosecha) {
             return response()->json(['message' => 'El lote indicado no existe o no te pertenece.'], 422);
+        }
+
+        if ($error = $this->errorAntesDeCosecha($request->fecha, $cosecha)) {
+            return $error;
         }
 
         $control = ControlCalidad::create($request->only([
@@ -123,13 +125,22 @@ class ControlCalidadController extends Controller
             return response()->json(['message' => 'Control de calidad no encontrado.'], 404);
         }
 
-        $validator = Validator::make($request->all(), $this->reglasValidacion());
+        $validator = Validator::make($request->all(), $this->reglasValidacion(), $this->mensajesFecha());
 
         if ($validator->fails()) {
-            return response()->json([
-                'message' => 'Datos invalidos.',
-                'errors' => $validator->errors(),
-            ], 422);
+            return $this->respuestaInvalida($validator);
+        }
+
+        // Tambien al editar: el lote tiene que ser propio (antes se podia
+        // mover el control a un lote ajeno cambiando cosecha_id).
+        $cosecha = $this->cosechaPropia($productor->id, $request->integer('cosecha_id'));
+
+        if (! $cosecha) {
+            return response()->json(['message' => 'El lote indicado no existe o no te pertenece.'], 422);
+        }
+
+        if ($error = $this->errorAntesDeCosecha($request->fecha, $cosecha)) {
+            return $error;
         }
 
         $control->update($request->only([
