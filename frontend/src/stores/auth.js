@@ -52,6 +52,13 @@ export const useAuthStore = defineStore('auth', {
       return data.message
     },
 
+    // Datos frescos de la cuenta (por ejemplo desde el panel de Ajustes)
+    guardarUsuario (user) {
+      if (!user) return
+      this.user = user
+      updateStoredUser(user)
+    },
+
     async actualizarCuenta (nombre, email, datosExtra = {}) {
       const { data } = await api.put('/me', { nombre, email, ...datosExtra })
       this.user = data.user

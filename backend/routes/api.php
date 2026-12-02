@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AdministradorController;
+use App\Http\Controllers\Api\AjustesController;
 use App\Http\Controllers\Api\AlertaController;
 use App\Http\Controllers\Api\ArchivoController;
 use App\Http\Controllers\Api\AuthController;
@@ -44,6 +45,7 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
     Route::put('/me', [AuthController::class, 'actualizarCuenta']);
     Route::put('/me/preferencias', [AuthController::class, 'actualizarPreferencias']);
     Route::put('/me/password', [AuthController::class, 'cambiarPassword']);
+    Route::get('/me/resumen', [AjustesController::class, 'resumen']);
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/configuracion', [ConfiguracionController::class, 'mostrar']);
     Route::get('/catalogos/variedades-cafe', [CatalogoController::class, 'variedadesCafe']);

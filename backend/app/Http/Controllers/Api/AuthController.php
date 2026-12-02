@@ -347,6 +347,13 @@ class AuthController extends Controller
 
         $usuario->update(['password' => $request->password_nueva, 'debe_cambiar_password' => false]);
 
+        // Como en AutoMaster: al cambiar la contraseña se cierran las otras
+        // sesiones abiertas (otro celular, otra computadora). Esta sigue abierta.
+        $actual = $request->user()->currentAccessToken();
+        $usuario->tokens()
+            ->when($actual instanceof \Laravel\Sanctum\PersonalAccessToken, fn ($q) => $q->where('id', '!=', $actual->id))
+            ->delete();
+
         // Asi el Administrador sabe que la persona ya entro y creo la suya
         // (reemplazo la temporal que el le dio). Nunca se guarda la contraseña.
         if ($temporal) {

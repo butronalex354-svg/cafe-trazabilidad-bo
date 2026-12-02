@@ -31,85 +31,9 @@
           </q-menu>
         </q-btn>
 
-        <!-- Ajustes -->
-        <q-btn flat dense round icon="settings" class="q-ml-xs">
-          <q-menu anchor="bottom right" self="top right" content-class="caja-tema tarjeta-ajustes">
-            <div class="row items-center q-pa-md ajustes-perfil">
-              <q-avatar size="42px" color="brown-6" text-color="white" class="q-mr-sm">{{ inicialesUsuario }}</q-avatar>
-              <div>
-                <div class="text-body2 text-weight-medium text-brown-9">{{ auth.user?.nombre }}</div>
-                <div class="text-caption text-grey-7">{{ etiquetaRol }}</div>
-              </div>
-            </div>
-
-            <q-separator />
-
-            <div class="q-pa-md">
-              <div class="text-caption text-grey-7 q-mb-sm">Tamaño de letra</div>
-              <div class="selector-tamano">
-                <div
-                  v-for="opcion in opcionesTamano"
-                  :key="opcion.valor"
-                  class="selector-tamano-opcion"
-                  :class="{ 'selector-tamano-opcion--activo': tamanoTexto === opcion.valor }"
-                  @click="cambiarTamanoTexto(opcion.valor)"
-                >{{ opcion.label }}</div>
-              </div>
-
-              <div class="text-caption text-grey-7 q-mb-sm q-mt-md">Apariencia</div>
-              <div class="selector-tamano">
-                <div
-                  v-for="opcion in opcionesTema"
-                  :key="opcion.valor"
-                  class="selector-tamano-opcion"
-                  :class="{ 'selector-tamano-opcion--activo': tema === opcion.valor }"
-                  @click="cambiarTema(opcion.valor)"
-                ><q-icon :name="opcion.icono" size="16px" class="q-mr-xs" />{{ opcion.label }}</div>
-              </div>
-            </div>
-
-            <q-separator />
-
-            <q-list class="q-py-xs">
-              <q-item clickable v-close-popup class="ajustes-item" @click="abrirMiCuenta">
-                <q-item-section avatar><q-icon name="person" color="brown-7" /></q-item-section>
-                <q-item-section>Mi cuenta</q-item-section>
-              </q-item>
-              <q-item v-if="auth.rol === 'productor'" clickable v-close-popup class="ajustes-item" @click="abrirPreferencias">
-                <q-item-section avatar><q-icon name="notifications_active" color="brown-7" /></q-item-section>
-                <q-item-section>Preferencias de notificación</q-item-section>
-              </q-item>
-              <q-item v-if="auth.rol === 'administrador'" clickable v-close-popup class="ajustes-item" @click="abrirColorSistema">
-                <q-item-section avatar><q-icon name="palette" color="brown-7" /></q-item-section>
-                <q-item-section>Color del sistema</q-item-section>
-              </q-item>
-              <q-item v-if="auth.rol === 'administrador'" clickable v-close-popup class="ajustes-item" @click="router.push('/administrador/catalogos')">
-                <q-item-section avatar><q-icon name="menu_book" color="brown-7" /></q-item-section>
-                <q-item-section>Catálogos del sistema</q-item-section>
-              </q-item>
-              <q-item v-if="auth.rol === 'verificador'" clickable v-close-popup class="ajustes-item" @click="router.push('/verificador/historial')">
-                <q-item-section avatar><q-icon name="history" color="brown-7" /></q-item-section>
-                <q-item-section>Mi historial</q-item-section>
-              </q-item>
-              <q-item v-if="auth.rol === 'productor'" clickable v-close-popup class="ajustes-item" @click="router.push('/productor/historial')">
-                <q-item-section avatar><q-icon name="history" color="brown-7" /></q-item-section>
-                <q-item-section>Historial de verificaciones</q-item-section>
-              </q-item>
-              <q-item clickable v-close-popup class="ajustes-item" @click="dlgAyuda = true">
-                <q-item-section avatar><q-icon name="help" color="brown-7" /></q-item-section>
-                <q-item-section>Ayuda y soporte</q-item-section>
-              </q-item>
-            </q-list>
-
-            <q-separator />
-
-            <q-list class="q-py-xs">
-              <q-item clickable v-close-popup class="ajustes-item" @click="cerrarSesion">
-                <q-item-section avatar><q-icon name="logout" color="negative" /></q-item-section>
-                <q-item-section class="text-negative">Cerrar sesión</q-item-section>
-              </q-item>
-            </q-list>
-          </q-menu>
+        <!-- Ajustes: panel completo (como en AutoMaster), ver components/PanelAjustes.vue -->
+        <q-btn flat dense round icon="settings" class="q-ml-xs" aria-label="Ajustes" @click="dlgAjustes = true">
+          <q-tooltip>Ajustes</q-tooltip>
         </q-btn>
       </q-toolbar>
     </q-header>
@@ -177,7 +101,7 @@
           <div class="panel-separador"></div>
 
           <div class="panel-pie">
-            <div class="nav-item" :class="{ 'nav-item--mini': miniState }" role="button" tabindex="0" @click="abrirMiCuenta" @keydown.enter="abrirMiCuenta">
+            <div class="nav-item" :class="{ 'nav-item--mini': miniState }" role="button" tabindex="0" @click="dlgAjustes = true" @keydown.enter="dlgAjustes = true">
               <q-icon name="o_account_circle" size="20px" class="nav-item-icono" />
               <span v-if="!miniState" class="nav-item-label">{{ auth.user?.nombre || 'Mi cuenta' }}</span>
               <q-tooltip v-if="miniState" anchor="center right" self="center left" class="bg-brown-9 text-body2">Mi cuenta</q-tooltip>
@@ -205,80 +129,17 @@
       @salir="cerrarSesion"
     />
 
-    <!-- Mi cuenta: datos de la cuenta de acceso (distinto del "registro de
-         productor" que se edita en Parcelas) y cambio de contraseña. -->
-    <q-dialog v-model="dlgCuenta">
-      <q-card class="caja-tema" style="min-width: 320px; max-width: 440px; width: 100%">
-        <q-card-section>
-          <div class="text-h6 text-brown-9">Mi cuenta</div>
-          <div class="text-caption text-grey-7">Datos de tu cuenta de acceso</div>
-        </q-card-section>
-
-        <q-card-section class="q-gutter-md">
-          <q-input v-model="formCuenta.nombre" label="Nombre" outlined dense bg-color="white" />
-          <q-input v-model="formCuenta.email" label="Email" type="email" outlined dense bg-color="white" />
-          <q-input v-model="formCuenta.telefono" label="Teléfono" outlined dense bg-color="white" />
-          <q-input :model-value="etiquetaRol" label="Rol" outlined dense readonly bg-color="grey-2" />
-
-          <template v-if="auth.rol === 'verificador'">
-            <q-separator />
-            <div class="text-subtitle2 text-brown-9">Datos de verificación</div>
-            <q-input v-model="formCuenta.entidadVerificadora" label="Entidad / institución" outlined dense bg-color="white" />
-            <q-input v-model="formCuenta.acreditacion" label="N° de acreditación" outlined dense bg-color="white" />
-          </template>
-        </q-card-section>
-
-        <q-card-actions align="right" class="q-px-md">
-          <q-btn unelevated color="brown-8" label="Guardar cambios" no-caps :loading="guardandoCuenta" @click="guardarCuenta" />
-        </q-card-actions>
-
-        <q-separator class="q-my-sm" />
-
-        <q-card-section>
-          <div class="text-subtitle2 text-brown-9 q-mb-sm">Cambiar contraseña</div>
-          <div class="q-gutter-md">
-            <q-input v-model="formPassword.actual" label="Contraseña actual" :type="verPassword.actual ? 'text' : 'password'" autocomplete="current-password" outlined dense bg-color="white">
-              <template v-slot:append>
-                <q-icon :name="verPassword.actual ? 'visibility' : 'visibility_off'" class="cursor-pointer" @click="verPassword.actual = !verPassword.actual" />
-              </template>
-            </q-input>
-            <q-input v-model="formPassword.nueva" label="Contraseña nueva" :type="verPassword.nueva ? 'text' : 'password'" autocomplete="new-password" outlined dense bg-color="white" :hint="MENSAJE_PASSWORD" :rules="[reglaPassword]" lazy-rules>
-              <template v-slot:append>
-                <q-icon :name="verPassword.nueva ? 'visibility' : 'visibility_off'" class="cursor-pointer" @click="verPassword.nueva = !verPassword.nueva" />
-              </template>
-            </q-input>
-            <q-input v-model="formPassword.confirmacion" label="Confirmar contraseña nueva" :type="verPassword.confirmacion ? 'text' : 'password'" autocomplete="new-password" outlined dense bg-color="white">
-              <template v-slot:append>
-                <q-icon :name="verPassword.confirmacion ? 'visibility' : 'visibility_off'" class="cursor-pointer" @click="verPassword.confirmacion = !verPassword.confirmacion" />
-              </template>
-            </q-input>
-          </div>
-        </q-card-section>
-
-        <q-card-actions align="right" class="q-px-md q-pb-md">
-          <q-btn flat label="Cerrar" color="grey-8" no-caps v-close-popup />
-          <q-btn unelevated color="brown-8" label="Cambiar contraseña" no-caps :loading="cambiandoPassword" @click="guardarPassword" />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
-
-    <!-- Preferencias de notificacion (solo Productor: que tipos de alerta ver) -->
-    <q-dialog v-model="dlgPreferencias">
-      <q-card class="caja-tema" style="min-width: 300px; max-width: 400px; width: 100%">
-        <q-card-section>
-          <div class="text-h6 text-brown-9">Preferencias de notificación</div>
-          <div class="text-caption text-grey-7">Elegí qué tipos de alerta querés ver en tu bandeja</div>
-        </q-card-section>
-        <q-card-section class="q-gutter-md">
-          <q-toggle v-model="formPreferencias.notificarPlagas" label="Alertas de plagas y enfermedades (IA)" color="brown-8" />
-          <q-toggle v-model="formPreferencias.notificarStock" label="Alertas de stock bajo en inventario" color="brown-8" />
-        </q-card-section>
-        <q-card-actions align="right" class="q-px-md q-pb-md">
-          <q-btn flat label="Cerrar" color="grey-8" no-caps v-close-popup />
-          <q-btn unelevated color="brown-8" label="Guardar" no-caps :loading="guardandoPreferencias" @click="guardarPreferencias" />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
+    <PanelAjustes
+      v-model="dlgAjustes"
+      :tamano-texto="tamanoTexto"
+      :tema="tema"
+      :opciones-tamano="opcionesTamano"
+      @cambiar-tamano="cambiarTamanoTexto"
+      @cambiar-tema="cambiarTema"
+      @abrir-color="abrirColorSistema"
+      @abrir-ayuda="dlgAyuda = true"
+      @salir="cerrarSesion"
+    />
 
     <!-- Color del sistema (solo Administrador: afecta a todos los usuarios) -->
     <q-dialog v-model="dlgColorSistema">
@@ -333,9 +194,9 @@ import { useCalidadStore } from '@/stores/calidad'
 import { useVerificacionStore } from '@/stores/verificacion'
 import { useAdministradorStore } from '@/stores/administrador'
 import { api } from '@/boot/axios'
-import { reglaPassword, passwordValida, MENSAJE_PASSWORD, mensajeDeError } from '@/utils/validacionPassword'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import BarraCelular from '@/components/BarraCelular.vue'
+import PanelAjustes from '@/components/PanelAjustes.vue'
 
 const auth = useAuthStore()
 const calidad = useCalidadStore()
@@ -586,102 +447,12 @@ function proximamente () {
   $q.notify({ message: 'Todavía no está construido — próximamente.', color: 'grey-8', icon: 'schedule' })
 }
 
-// "Mi cuenta": nombre/email de la cuenta de acceso (auth.user), y cambio de
-// contraseña. Es un dato distinto del "registro de productor" (Parcelas).
-const dlgCuenta = ref(false)
-const formCuenta = ref({ nombre: '', email: '', telefono: '', entidadVerificadora: '', acreditacion: '' })
-const formPassword = ref({ actual: '', nueva: '', confirmacion: '' })
-const verPassword = ref({ actual: false, nueva: false, confirmacion: false })
-const guardandoCuenta = ref(false)
-const cambiandoPassword = ref(false)
-
-function abrirMiCuenta () {
-  formCuenta.value = {
-    nombre: auth.user?.nombre || '',
-    email: auth.user?.email || '',
-    telefono: auth.user?.telefono || '',
-    entidadVerificadora: auth.user?.entidad_verificadora || '',
-    acreditacion: auth.user?.acreditacion || ''
-  }
-  formPassword.value = { actual: '', nueva: '', confirmacion: '' }
-  dlgCuenta.value = true
-}
-
-async function guardarCuenta () {
-  if (!formCuenta.value.nombre || !formCuenta.value.email) {
-    $q.notify({ type: 'negative', message: 'Completa nombre y email.' })
-    return
-  }
-  guardandoCuenta.value = true
-  try {
-    await auth.actualizarCuenta(formCuenta.value.nombre, formCuenta.value.email, {
-      telefono: formCuenta.value.telefono,
-      entidad_verificadora: formCuenta.value.entidadVerificadora,
-      acreditacion: formCuenta.value.acreditacion
-    })
-    $q.notify({ type: 'positive', message: 'Cuenta actualizada.' })
-  } catch (err) {
-    $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo actualizar la cuenta.' })
-  } finally {
-    guardandoCuenta.value = false
-  }
-}
-
-async function guardarPassword () {
-  const { actual, nueva, confirmacion } = formPassword.value
-  if (!actual || !nueva || !confirmacion) {
-    $q.notify({ type: 'negative', message: 'Completa los 3 campos de contraseña.' })
-    return
-  }
-  if (!passwordValida(nueva)) {
-    $q.notify({ type: 'negative', message: MENSAJE_PASSWORD + '.' })
-    return
-  }
-  if (nueva !== confirmacion) {
-    $q.notify({ type: 'negative', message: 'La confirmación no coincide con la contraseña nueva.' })
-    return
-  }
-  cambiandoPassword.value = true
-  try {
-    const mensaje = await auth.cambiarPassword(actual, nueva, confirmacion)
-    $q.notify({ type: 'positive', message: mensaje || 'Contraseña actualizada.' })
-    formPassword.value = { actual: '', nueva: '', confirmacion: '' }
-  } catch (err) {
-    $q.notify({ type: 'negative', message: mensajeDeError(err, 'No se pudo cambiar la contraseña.') })
-  } finally {
-    cambiandoPassword.value = false
-  }
-}
+// Panel de Ajustes (cuenta, contraseña, tu trabajo, avisos, apariencia...)
+const dlgAjustes = ref(false)
 
 async function cerrarSesion () {
   await auth.logout()
   router.push('/login')
-}
-
-// --- Preferencias de notificacion (solo Productor) ---
-const dlgPreferencias = ref(false)
-const guardandoPreferencias = ref(false)
-const formPreferencias = ref({ notificarPlagas: true, notificarStock: true })
-
-function abrirPreferencias () {
-  formPreferencias.value = {
-    notificarPlagas: auth.user?.notificar_plagas ?? true,
-    notificarStock: auth.user?.notificar_stock ?? true
-  }
-  dlgPreferencias.value = true
-}
-
-async function guardarPreferencias () {
-  guardandoPreferencias.value = true
-  try {
-    await auth.actualizarPreferencias(formPreferencias.value.notificarPlagas, formPreferencias.value.notificarStock)
-    $q.notify({ type: 'positive', message: 'Preferencias actualizadas.' })
-    dlgPreferencias.value = false
-  } catch (err) {
-    $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudieron guardar las preferencias.' })
-  } finally {
-    guardandoPreferencias.value = false
-  }
 }
 
 // --- Color del sistema (solo Administrador, afecta a todos) ---
