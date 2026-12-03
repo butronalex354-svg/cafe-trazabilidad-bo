@@ -94,7 +94,27 @@ En el celular los pasos son los mismos. Primero se ve la pantalla de bienvenida 
 
 <table align="center"><tr><td align="center" valign="top"><b>Figura N°4:</b> <i>Pantalla de bienvenida en el celular</i><br><br><img src="img/06_bienvenida_celular.jpg" alt="Pantalla de bienvenida en el celular." width="213"><br><sub><b>Fuente:</b> Elaboración propia, captura real del sistema en ejecución.</sub></td><td align="center" valign="top"><b>Figura N°5:</b> <i>Formulario para iniciar sesión en el celular</i><br><br><img src="img/07_login_celular.jpg" alt="Formulario para iniciar sesión en el celular." width="213"><br><sub><b>Fuente:</b> Elaboración propia, captura real del sistema en ejecución.</sub></td></tr></table>
 
-### 2.3. Crear una cuenta de productor
+### 2.3. Ingresar con tu cuenta de Google
+
+Debajo del botón "Ingresar al sistema" hay un botón redondo con la **"G" de Google** (Figura N°2). Sirve para entrar con tu cuenta de Gmail, sin escribir la contraseña del sistema.
+
+**Paso 1.** En el formulario de inicio de sesión, haz clic en el botón redondo con la **"G"** de Google.
+
+**Paso 2.** El sistema te lleva a la página de Google. Elige tu cuenta de Gmail, o escribe tu correo y la contraseña **de Gmail** (no la del sistema).
+
+**Paso 3.** Google te pregunta si permites que el sistema vea tu nombre y tu correo. Acepta para continuar.
+
+**Paso 4.** Google te devuelve al sistema. Si tu cuenta ya está aprobada, entras directamente a tu pantalla principal.
+
+Lo que pasa depende de tu caso:
+
+1. **Ya tenías una cuenta con ese mismo correo:** el sistema la une con tu cuenta de Google. Desde ese momento puedes entrar de las dos formas: con tu correo y contraseña, o con el botón de Google.
+2. **Es la primera vez y no tenías cuenta:** el sistema crea una cuenta nueva de **productor** con tu nombre y tu correo de Google. Igual que en el registro normal, la cuenta queda **pendiente** hasta que el administrador la apruebe (sección 6.2) y aparece el mensaje "Tu cuenta todavía no fue aprobada por un administrador." Cuando te aprueben, vuelve a hacer clic en la "G" para entrar y luego completa tu registro de productor: CI, teléfono y dirección (sección 4.2).
+3. **Tu cuenta fue rechazada o desactivada:** el sistema no te deja entrar y muestra el motivo debajo del formulario.
+
+> **Importante:** si entraste con Google y quieres entrar también con tu correo, crea una contraseña desde el panel de Ajustes (sección 3.4). Si Google no te deja continuar, por ejemplo porque muestra que la aplicación todavía está en revisión, ingresa con tu correo y contraseña.
+
+### 2.4. Crear una cuenta de productor
 
 Solo los **productores** crean su cuenta por sí mismos. Las cuentas de verificador y de administrador las crea el administrador (sección 6.3).
 
@@ -114,7 +134,7 @@ Solo los **productores** crean su cuenta por sí mismos. Las cuentas de verifica
 
 <table align="center"><tr><td align="center" valign="top"><b>Figura N°6:</b> <i>Formulario de registro, primera parte</i><br><br><img src="img/04_registro.jpg" alt="Formulario de registro, primera parte." width="213"><br><sub><b>Fuente:</b> Elaboración propia, captura real del sistema en ejecución.</sub></td><td align="center" valign="top"><b>Figura N°7:</b> <i>Formulario de registro, segunda parte, con el botón "Crear cuenta"</i><br><br><img src="img/05_registro_abajo.jpg" alt="Formulario de registro, segunda parte, con el botón "Crear cuenta"." width="213"><br><sub><b>Fuente:</b> Elaboración propia, captura real del sistema en ejecución.</sub></td></tr></table>
 
-### 2.4. Primer ingreso con una contraseña temporal
+### 2.5. Primer ingreso con una contraseña temporal
 
 Cuando el administrador crea tu cuenta o te asigna una contraseña temporal, esa contraseña sirve para entrar una sola vez. El sistema te pide crear una propia, para que solo tú la conozcas.
 
@@ -128,7 +148,7 @@ Cuando el administrador crea tu cuenta o te asigna una contraseña temporal, esa
 
 **Paso 5.** Haz clic en **"Guardar y entrar"**. El sistema guarda tu contraseña nueva y te lleva a tu pantalla principal. Desde ahora entrarás siempre con esa contraseña.
 
-### 2.5. Si olvidaste tu contraseña
+### 2.6. Si olvidaste tu contraseña
 
 Por seguridad, el sistema no muestra ni envía contraseñas: se guardan cifradas y nadie, ni el administrador, puede verlas. Si olvidaste la tuya:
 
@@ -136,9 +156,9 @@ Por seguridad, el sistema no muestra ni envía contraseñas: se guardan cifradas
 
 **Paso 2.** El administrador te asigna una contraseña temporal desde su panel (sección 6.5) y te la da en persona o por un medio seguro.
 
-**Paso 3.** Entra con esa contraseña temporal. El sistema te pedirá crear una contraseña nueva, como se explica en la sección 2.4.
+**Paso 3.** Entra con esa contraseña temporal. El sistema te pedirá crear una contraseña nueva, como se explica en la sección 2.5.
 
-### 2.6. Cerrar sesión
+### 2.7. Cerrar sesión
 
 Cuando termines de usar el sistema, cierra tu sesión, sobre todo si usas una computadora compartida. Puedes hacerlo de tres formas:
 
@@ -256,9 +276,27 @@ Si todavía no registraste tu celular, el sistema te avisa de tres formas: un av
 
 **Paso 4.** En **"Repite la contraseña nueva"** escríbela otra vez. Si no coincide, el sistema te lo dice en rojo.
 
-**Paso 5.** Haz clic en **"Cambiar contraseña"**. El sistema guarda la contraseña nueva y, por seguridad, **cierra tus sesiones abiertas en otros celulares o computadoras**. La sesión desde la que hiciste el cambio sigue abierta.
+**Paso 5.** Si quieres comprobar lo que escribiste, haz clic en el **ojo** del campo "Contraseña nueva": las contraseñas se muestran. Vuelve a hacer clic en el ojo para ocultarlas.
 
-#### 3.4.5. Cambiar el tamaño de la letra y el modo oscuro
+**Paso 6.** Haz clic en **"Cambiar contraseña"**. El sistema guarda la contraseña nueva y, por seguridad, **cierra tus sesiones abiertas en otros celulares o computadoras**. La sesión desde la que hiciste el cambio sigue abierta.
+
+Si tu cuenta la creaste con Google y todavía no tienes contraseña, la fila dice "Aún no tienes. Créala para entrar con tu correo." y el botón dice **"Crear"**. Los pasos son los mismos, pero no se pide la contraseña actual y el botón final dice **"Crear contraseña"**. Desde ese momento también puedes entrar con tu correo y esa contraseña.
+
+#### 3.4.5. Elegir qué avisos te llegan (solo productor)
+
+En la sección **"Avisos"** del panel de Ajustes (Figura N°13) eliges qué alertas quieres recibir. Hay dos interruptores:
+
+**Paso 1.** En el panel de Ajustes, baja hasta la sección **"Avisos"**.
+
+**Paso 2.** **"Plagas y enfermedades"** te avisa cuando la inteligencia artificial detecta algo en tus fotos (sección 4.10). Haz clic en esa fila para apagar o encender el aviso.
+
+**Paso 3.** **"Stock bajo"** te avisa cuando un lote baja del stock mínimo en el inventario (sección 4.13). Haz clic en esa fila para apagar o encender el aviso.
+
+**Paso 4.** El cambio se guarda solo, en ese momento. Si el interruptor está encendido, recibes ese aviso; si está apagado, no lo recibes.
+
+> **Importante:** si apagas un aviso, esas alertas dejan de aparecer en la campana y en la lista de Alertas de la pantalla Calidad, pero el diagnóstico de la foto igual te muestra su resultado. Si lo vuelves a encender, esas alertas se vuelven a ver.
+
+#### 3.4.6. Cambiar el tamaño de la letra y el modo oscuro
 
 **Paso 1.** En la sección **"Apariencia"**, en "Tamaño de letra", haz clic en **"Pequeño"**, **"Normal"** o **"Grande"**. Todo el sistema cambia de tamaño en ese momento.
 
@@ -266,7 +304,7 @@ Si todavía no registraste tu celular, el sistema te avisa de tres formas: un av
 
 **Paso 3.** Estas dos opciones se guardan en tu navegador y se mantienen la próxima vez que entres.
 
-#### 3.4.6. Ayuda y soporte
+#### 3.4.7. Ayuda y soporte
 
 Al final del panel, la opción **"Ayuda y soporte"** abre una guía corta con las tareas principales de tu rol. Debajo está el botón rojo **"Cerrar sesión"**.
 
@@ -277,6 +315,8 @@ Esta sección se explica con la cuenta de la productora **micaela blanca** (mica
 ### 4.1. Inicio
 
 La pantalla de Inicio (Figura N°8) es un resumen de tu trabajo. Arriba te saluda con tu nombre y la fecha de hoy. Debajo hay cuatro cuadros: **Parcelas**, **Cosechas registradas**, **Kg cosechados** y **Última cosecha**. Luego están los botones **"Nueva parcela"** y **"Registrar cosecha"**, que llevan directamente a esos formularios, y la lista **"Qué está pasando"**, que te avisa de cosas importantes, por ejemplo una parcela que todavía no tiene cosechas. Al tocar un aviso de esa lista, el sistema te lleva a la pantalla donde lo puedes resolver.
+
+Si todavía no registraste ninguna parcela, aparece el mensaje "Todavía no tienes parcelas registradas" con el botón **"Registrar mi primera parcela"**, que te lleva a la pantalla Parcelas para registrarla (sección 4.3).
 
 > **Importante:** si a tu registro de productor le faltan datos (CI, teléfono o dirección), aparece arriba un recuadro amarillo con el botón "Completar". Esos datos son necesarios para la trazabilidad de tus lotes.
 
@@ -424,11 +464,23 @@ Las **observaciones** son notas que tú tomas sobre el estado de tus plantas. Pa
 
 **Paso 4.** Si quieres, en **"Foto (opcional)"** adjunta una foto tomada con el celular.
 
-**Paso 5.** Haz clic en **"Guardar"**. La observación aparece en la lista, con su foto. Desde la lista puedes editarla o eliminarla.
+**Paso 5.** Haz clic en **"Guardar"**. El sistema muestra "Observación guardada." y la observación aparece en la lista, con su foto y su fecha.
 
 <p align="center"><b>Figura N°24:</b> <i>Ventana "Nueva observación"</i></p>
 <p align="center"><img src="img/24_nueva_observacion.jpg" alt="Ventana "Nueva observación"." width="503"></p>
 <p align="center"><sub><b>Fuente:</b> Elaboración propia, captura real del sistema en ejecución.</sub></p>
+
+#### 4.8.1. Ver, corregir o eliminar una observación
+
+**Paso 1.** Para ver la foto de una observación en grande, haz clic en la foto pequeña de la lista.
+
+**Paso 2.** Para corregir una observación, haz clic en su **lápiz**. Se abre la ventana **"Editar observación"** con los datos que guardaste.
+
+**Paso 3.** Cambia la **"Fecha"** o la **"Nota"**. Si quieres otra foto, elígela en **"Cambiar foto (opcional)"**; si no eliges ninguna, se mantiene la foto que tenía.
+
+**Paso 4.** Haz clic en **"Guardar"**. El sistema muestra "Observación actualizada."
+
+**Paso 5.** Para borrar una observación, haz clic en su **papelera roja**. El sistema pregunta "¿Seguro que quieres eliminar esta observación?". Haz clic en **"OK"** para borrarla o en **"Cancelar"** para dejarla como está. Al borrarla aparece "Observación eliminada." y también se borra su foto.
 
 ### 4.9. Procesamiento: las etapas del beneficio del café
 
@@ -486,6 +538,18 @@ En **Calidad**, eliges una **Parcela** y ves cuatro cuadros: **Diagnósticos**, 
 <p align="center"><img src="img/28_subir_foto.jpg" alt="Ventana "Subir foto para diagnóstico"." width="608"></p>
 <p align="center"><sub><b>Fuente:</b> Elaboración propia, captura real del sistema en ejecución.</sub></p>
 
+#### 4.10.1. Ver o eliminar un diagnóstico
+
+Debajo de "Diagnóstico con IA" está la lista de los diagnósticos de la parcela elegida, cada uno con su foto, su resultado, su porcentaje de confianza y su fecha.
+
+**Paso 1.** Para ver la foto en grande, haz clic en la foto pequeña del diagnóstico.
+
+**Paso 2.** Para borrar un diagnóstico, por ejemplo si subiste una foto equivocada, haz clic en la **papelera roja** de su fila.
+
+**Paso 3.** El sistema pregunta "¿Seguro que quieres eliminar este diagnóstico? Si generó una alerta, también se elimina." Haz clic en **"OK"** para borrarlo o en **"Cancelar"** para dejarlo como está.
+
+**Paso 4.** Al borrarlo aparece "Diagnóstico eliminado." Si ese diagnóstico había creado una alerta, la alerta también se borra.
+
 ### 4.11. Alertas
 
 Las alertas te avisan de un problema en tu parcela o en tu inventario. Las ves en la sección **"Alertas"** de la pantalla Calidad; el botón **"Alertas"** del menú te lleva directamente ahí (Figura N°29).
@@ -516,11 +580,21 @@ Las alertas te avisan de un problema en tu parcela o en tu inventario. Las ves e
 
 **Paso 7.** Si quieres, agrega **"Observaciones"**.
 
-**Paso 8.** Haz clic en **"Guardar"**. El control aparece en la lista del lote y también en la página pública del QR.
+**Paso 8.** Haz clic en **"Guardar"**. El sistema muestra "Control de calidad guardado." y el control aparece en la lista del lote y también en la página pública del QR.
 
 <p align="center"><b>Figura N°30:</b> <i>Ventana "Nuevo control de calidad"</i></p>
 <p align="center"><img src="img/30_nuevo_control.jpg" alt="Ventana "Nuevo control de calidad"." width="447"></p>
 <p align="center"><sub><b>Fuente:</b> Elaboración propia, captura real del sistema en ejecución.</sub></p>
+
+#### 4.12.1. Corregir o eliminar un control de calidad
+
+**Paso 1.** En **"Lote (cosecha)"** elige el lote. Debajo aparece la lista de sus controles, cada uno con su clasificación, su humedad, sus defectos y su fecha.
+
+**Paso 2.** Para corregir un control, haz clic en su **lápiz**. Se abre la ventana **"Editar control de calidad"** con los datos guardados.
+
+**Paso 3.** Cambia lo que haga falta: la fecha (entre la cosecha y hoy), la humedad, los defectos, la clasificación o las observaciones. Luego haz clic en **"Guardar"**. El sistema muestra "Control de calidad actualizado." y el cambio también se ve en la página pública del QR.
+
+**Paso 4.** Para borrar un control, haz clic en su **papelera roja**. El sistema pregunta "¿Seguro que quieres eliminar este control de calidad?". Haz clic en **"OK"** para borrarlo o en **"Cancelar"** para dejarlo como está. Al borrarlo aparece "Control de calidad eliminado."
 
 ### 4.13. Inventario
 
@@ -672,7 +746,7 @@ En la lista de usuarios (Figura N°42) cada persona muestra su nombre, su rol, s
 
 **Paso 2.** Escribe el **"Nombre completo"** y el **"Email"** de la persona.
 
-**Paso 3.** Escribe una **"Contraseña"**. Esa contraseña es **temporal**: la persona la usa solo para su primer ingreso y el sistema le pedirá crear la suya (sección 2.4).
+**Paso 3.** Escribe una **"Contraseña"**. Esa contraseña es **temporal**: la persona la usa solo para su primer ingreso y el sistema le pedirá crear la suya (sección 2.5).
 
 **Paso 4.** En **"Rol"** elige **Verificador** o **Administrador**. Los productores no se crean aquí, porque se registran solos.
 
@@ -822,6 +896,8 @@ En **"Seguimiento de envío"** se registra por dónde va el lote hasta llegar al
 <p align="center"><img src="img/63_agregar_estado_envio.jpg" alt="Ventana "Agregar estado de envío"." width="638"></p>
 <p align="center"><sub><b>Fuente:</b> Elaboración propia, captura real del sistema en ejecución.</sub></p>
 
+Si al autorizar la exportación se escribió el enlace de seguimiento de la naviera o aerolínea, en el lote aparece el botón **"Ver en la página del transportista"**. Al hacer clic se abre, en otra pestaña, la página de la empresa de transporte, donde se ve dónde está la carga.
+
 > **Importante:** una etapa guardada no se puede corregir ni borrar, así que revisa el estado, la fecha y el lugar antes de guardar. "Entregado al comprador" debe ser la última etapa, porque después ya no se pueden agregar más.
 
 ### 6.13. Auditoría
@@ -947,7 +1023,7 @@ La página (Figura N°63) muestra, de arriba hacia abajo:
 3. El botón verde **"Contactar al productor por WhatsApp"**, que abre una conversación con el productor.
 4. El **Origen (ubicación de la parcela)** en un mapa satelital.
 5. El **Procesamiento**, con cada etapa, su fecha, su duración y su responsable.
-6. La **Exportación y seguimiento del envío** (Figura N°64): destino, medio de transporte, el mapa con la ruta del viaje y cada etapa del envío con su fecha y su lugar.
+6. La **Exportación y seguimiento del envío** (Figura N°64): destino, medio de transporte, el mapa con la ruta del viaje y cada etapa del envío con su fecha y su lugar. Si el administrador cargó el enlace de la naviera o aerolínea, aparece el botón **"Seguir el envío en la página del transportista"**, que abre la página de la empresa de transporte.
 7. La **Calidad**, con los controles de calidad del lote.
 8. Al final, los botones **"Descargar certificado (PDF)"** y **"Registrar un reclamo"**.
 
@@ -1019,7 +1095,7 @@ La Tabla N°4 reúne los mensajes que el sistema puede mostrar, qué significa c
 
 | Mensaje | Qué significa | Qué hacer |
 | --- | --- | --- |
-| Credenciales incorrectas. | El correo o la contraseña no coinciden. | Revisa que estén bien escritos. Usa el ojo para ver la contraseña. Si la olvidaste, sigue la sección 2.5. |
+| Credenciales incorrectas. | El correo o la contraseña no coinciden. | Revisa que estén bien escritos. Usa el ojo para ver la contraseña. Si la olvidaste, sigue la sección 2.6. |
 | Tu cuenta todavía no fue aprobada por un administrador. | Te registraste, pero el administrador todavía no aprobó tu cuenta. | Espera la aprobación o comunícate con el administrador. |
 | Tu cuenta fue rechazada. Contacta al administrador. | El administrador rechazó tu registro. | Comunícate con el administrador. |
 | Tu cuenta fue desactivada por un administrador. | Tu cuenta está desactivada. | Pide al administrador que la reactive. |
@@ -1029,6 +1105,7 @@ La Tabla N°4 reúne los mensajes que el sistema puede mostrar, qué significa c
 | La fecha no puede ser anterior a la cosecha del lote. | Una etapa o un control no puede ser de antes de la cosecha. | Elige una fecha entre la cosecha y hoy. |
 | Te falta registrar tu celular. | Tu cuenta no tiene celular de contacto. | Toca "Agregar ahora" o regístralo en Ajustes (sección 3.4). |
 | El navegador no tiene permiso de ubicación. | No diste permiso para usar el GPS. | Actívalo en el candado de la barra de direcciones, o busca el lugar en el mapa. |
+| No se pudo iniciar sesión con Google. Intenta de nuevo. | Se canceló el ingreso en la página de Google o hubo un problema de conexión. | Vuelve a hacer clic en la "G" o ingresa con tu correo y contraseña. |
 | Escribe un celular válido: solo números, por ejemplo 71234567. | El número tiene letras o le faltan dígitos. | Escribe 8 números (o 7 si es un fijo). |
 
 <p align="center"><sub><b>Fuente:</b> Elaboración propia.</sub></p>
