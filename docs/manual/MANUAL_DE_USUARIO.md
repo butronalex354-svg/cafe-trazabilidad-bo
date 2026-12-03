@@ -1,4 +1,4 @@
-# Manual de Usuario — CaféTrace Bolivia
+# Manual de Usuario CaféTrace Bolivia
 
 Sistema Web de Trazabilidad Inteligente del Café Boliviano · Autor: Alex Butron Lopez · Sistema publicado: https://cafetrace.up.railway.app
 
