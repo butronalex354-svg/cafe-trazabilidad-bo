@@ -46,13 +46,13 @@ Para revisar el sistema se pueden usar estas tres cuentas, una por cada rol (Tab
 
 | Rol | Nombre | Correo electrónico | Contraseña |
 | --- | --- | --- | --- |
-| Administrador | Alex Butron Lopez | butronalex354@gmail.com | Se entrega aparte |
-| Verificador | carlos montes | carlosmontes@gmail.com | Se entrega aparte |
-| Productor | micaela blanca | micaela456@gmail.com | Se entrega aparte |
+| Administrador | Alex Butron Lopez | butronalex354@gmail.com | Butron2002AleX |
+| Verificador | carlos montes | carlosmontes@gmail.com | carlos2002 |
+| Productor | micaela blanca | micaela456@gmail.com | micaela456 |
 
 <p align="center"><sub><b>Fuente:</b> Elaboración propia.</sub></p>
 
-> **Importante:** estas cuentas tienen datos simulados para la demostración. Por seguridad, las contraseñas no se publican en el repositorio: se entregan directamente al docente evaluador.
+> **Importante:** estas cuentas tienen datos simulados para la demostración. Después de la evaluación se recomienda cambiar las contraseñas desde el panel de Ajustes (sección 3.4).
 
 ## 2. Ingresar al sistema
 
