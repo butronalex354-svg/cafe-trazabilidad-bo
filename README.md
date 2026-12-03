@@ -15,6 +15,15 @@ Documento completo del proyecto: [docs/requerimientos funcionales y no funcional
 
 ---
 
+## Manual de Usuario
+
+Explica paso a paso cómo usar cada pantalla del sistema (productor, verificador, administrador y página pública del comprador), con capturas reales del sistema publicado.
+
+- **Leer en línea:** [docs/manual/MANUAL_DE_USUARIO.md](docs/manual/MANUAL_DE_USUARIO.md)
+- **Versión completa en PDF** (carátula, índice, índice de tablas e índice de figuras): [docs/manual/Manual_de_Usuario_CafeTrace_Bolivia.pdf](docs/manual/Manual_de_Usuario_CafeTrace_Bolivia.pdf)
+
+---
+
 ## Módulos del Sistema
 
 | Módulo | Descripción |
