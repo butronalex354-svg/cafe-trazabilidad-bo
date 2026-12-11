@@ -38,6 +38,58 @@
       </div>
 
       <template v-if="loteSeleccionado">
+        <!-- Beneficio: como se proceso el grano y cuanto rindio -->
+        <q-card flat bordered class="caja-tema q-pa-md q-mb-md">
+          <div class="text-h6 text-brown-8">Beneficio del lote</div>
+          <div class="text-caption text-grey-7 q-mb-sm">
+            Cómo se procesó el grano y cuánto rindió. En Bolivia el café se vende por quintal (46 kg) y se exporta en sacos de 69 kg.
+          </div>
+          <div class="text-caption text-grey-8 q-mb-xs">Tipo de proceso</div>
+          <q-btn-toggle
+            v-model="formBeneficio.tipo_proceso"
+            spread no-caps unelevated
+            toggle-color="brown-7" color="white" text-color="brown-8"
+            class="toggle-proceso"
+            :options="opcionesProceso"
+            clearable
+          />
+          <div v-if="formBeneficio.tipo_proceso" class="text-caption text-grey-7 q-mt-xs">{{ PROCESOS[formBeneficio.tipo_proceso].ayuda }}</div>
+
+          <div class="row q-col-gutter-sm q-mt-sm">
+            <div class="col-12 col-sm-4">
+              <div class="peso-fijo">
+                <div class="text-caption text-grey-7">Café cereza (cosechado)</div>
+                <div class="text-subtitle1 text-brown-9">{{ numero(loteActual?.cantidad) }} kg</div>
+                <div class="text-caption text-grey-7">= {{ numero(aQuintales(loteActual?.cantidad)) }} qq</div>
+              </div>
+            </div>
+            <div class="col-12 col-sm-4">
+              <q-input
+                v-model.number="formBeneficio.kg_pergamino"
+                type="number" min="0" step="0.1"
+                label="Pergamino seco" suffix="kg"
+                dense outlined bg-color="white"
+                :hint="formBeneficio.kg_pergamino ? `= ${numero(aQuintales(formBeneficio.kg_pergamino))} qq` : 'Después del secado'"
+              />
+            </div>
+            <div class="col-12 col-sm-4">
+              <q-input
+                v-model.number="formBeneficio.kg_oro"
+                type="number" min="0" step="0.1"
+                label="Café oro (verde)" suffix="kg"
+                dense outlined bg-color="white"
+                :hint="formBeneficio.kg_oro ? `= ${numero(aQuintales(formBeneficio.kg_oro))} qq · ${numero(aSacos(formBeneficio.kg_oro))} sacos de 69 kg` : 'Después del trillado'"
+              />
+            </div>
+          </div>
+          <div v-if="rendimiento" class="text-caption text-brown-8 q-mt-md">
+            <q-icon name="percent" size="14px" /> Rendimiento: {{ rendimiento }}
+          </div>
+          <div class="row justify-end q-mt-sm">
+            <q-btn unelevated no-caps color="brown-8" icon="save" label="Guardar beneficio" :loading="guardandoBeneficio" @click="guardarBeneficio" />
+          </div>
+        </q-card>
+
         <div class="row items-center justify-between q-mb-sm">
           <div class="text-h6 text-brown-8">Línea de tiempo del lote</div>
           <q-btn
@@ -57,7 +109,7 @@
             v-for="etapa in lineaDeTiempo"
             :key="etapa.clave"
             :title="etapa.etiqueta"
-            :subtitle="etapa.completada ? [formatearFecha(etapa.datos.fecha), textoDuracion(etapa.datos.duracion_horas), etapa.datos.responsable].filter(Boolean).join(' · ') : 'Pendiente'"
+            :subtitle="etapa.completada ? [formatearFecha(etapa.datos.fecha), textoDuracion(etapa.datos.duracion_horas), etapa.datos.responsable].filter(Boolean).join(' · ') : (noAplica(etapa.clave) ? 'No se hace en este proceso' : 'Pendiente')"
             :icon="etapa.icono"
             :color="etapa.completada ? 'brown-8' : 'grey-5'"
           >
@@ -65,6 +117,7 @@
               <div v-if="etapa.datos.observaciones" class="text-caption text-grey-7 q-mb-xs">{{ etapa.datos.observaciones }}</div>
               <q-btn flat dense size="sm" icon="delete" color="negative" label="Eliminar" @click="confirmarEliminarEtapa(etapa.datos)" />
             </div>
+            <div v-else-if="noAplica(etapa.clave)" class="text-caption text-grey-6">En el proceso {{ nombreProceso(loteActual?.tipo_proceso).toLowerCase() }} esta etapa normalmente no se hace.</div>
             <div v-else class="text-caption text-grey-6">Todavía no se registró esta etapa.</div>
           </q-timeline-entry>
         </q-timeline>
@@ -126,6 +179,7 @@ import { useProduccionStore } from '@/stores/produccion'
 import { useProcesamientoStore } from '@/stores/procesamiento'
 import { aFecha, diasPermitidos, mesActual } from '@/utils/fechas'
 import { textoDuracion } from '@/utils/duracion'
+import { PROCESOS, nombreProceso, aQuintales, aSacos, formatoNumero } from '@/utils/cafe'
 
 const $q = useQuasar()
 const produccion = useProduccionStore()
@@ -141,6 +195,7 @@ const ETAPAS = [
   { clave: 'fermentacion', etiqueta: 'Fermentación', icono: 'science' },
   { clave: 'lavado', etiqueta: 'Lavado', icono: 'water_drop' },
   { clave: 'secado', etiqueta: 'Secado', icono: 'wb_sunny' },
+  { clave: 'trillado', etiqueta: 'Trillado (de pergamino a café oro)', icono: 'settings' },
   { clave: 'tostado', etiqueta: 'Tostado', icono: 'local_fire_department' },
   { clave: 'envasado', etiqueta: 'Envasado', icono: 'inventory_2' },
   { clave: 'embalaje', etiqueta: 'Embalaje', icono: 'inventory' }
@@ -166,7 +221,70 @@ const opcionesLote = computed(() =>
   }))
 )
 
-// Arma la linea de tiempo completa (las 7 etapas siempre visibles, en orden),
+// ---------- Beneficio del lote ----------
+const loteActual = computed(() => produccion.cosechas.find(c => c.id === loteSeleccionado.value) || null)
+const opcionesProceso = Object.entries(PROCESOS).map(([value, p]) => ({ value, label: p.es }))
+const formBeneficio = ref({ tipo_proceso: null, kg_pergamino: null, kg_oro: null })
+const guardandoBeneficio = ref(false)
+
+watch(loteActual, (lote) => {
+  formBeneficio.value = {
+    tipo_proceso: lote?.tipo_proceso || null,
+    kg_pergamino: lote?.kg_pergamino ?? null,
+    kg_oro: lote?.kg_oro ?? null
+  }
+}, { immediate: true })
+
+function numero (n) {
+  return formatoNumero(n, 1)
+}
+
+// Cuantos kg de cereza hicieron falta para 1 kg de oro (y el porcentaje)
+const rendimiento = computed(() => {
+  const cereza = Number(loteActual.value?.cantidad)
+  const oro = Number(formBeneficio.value.kg_oro)
+  const pergamino = Number(formBeneficio.value.kg_pergamino)
+  const partes = []
+  if (cereza > 0 && pergamino > 0) partes.push(`${numero((pergamino / cereza) * 100)} % de la cereza quedó en pergamino`)
+  if (cereza > 0 && oro > 0) partes.push(`${numero(cereza / oro)} kg de cereza por cada kg de oro (${numero((oro / cereza) * 100)} %)`)
+  return partes.join(' · ')
+})
+
+async function guardarBeneficio () {
+  const f = formBeneficio.value
+  const vacio = v => v === null || v === '' || v === undefined
+  const cereza = Number(loteActual.value?.cantidad)
+  if (!vacio(f.kg_pergamino) && cereza && Number(f.kg_pergamino) > cereza) {
+    $q.notify({ type: 'negative', message: 'El pergamino no puede pesar más que el café cereza cosechado.' })
+    return
+  }
+  if (!vacio(f.kg_oro) && !vacio(f.kg_pergamino) && Number(f.kg_oro) > Number(f.kg_pergamino)) {
+    $q.notify({ type: 'negative', message: 'El café oro no puede pesar más que el pergamino.' })
+    return
+  }
+  guardandoBeneficio.value = true
+  try {
+    await produccion.guardarBeneficio(loteSeleccionado.value, {
+      tipo_proceso: f.tipo_proceso || null,
+      kg_pergamino: vacio(f.kg_pergamino) ? null : f.kg_pergamino,
+      kg_oro: vacio(f.kg_oro) ? null : f.kg_oro
+    })
+    $q.notify({ type: 'positive', message: 'Beneficio guardado.' })
+  } catch (err) {
+    $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo guardar el beneficio.' })
+  } finally {
+    guardandoBeneficio.value = false
+  }
+}
+
+// Etapas que normalmente no se hacen segun el proceso: en el natural se seca
+// la cereza entera; en el honey se despulpa pero no se fermenta ni se lava.
+const NO_SE_HACEN = { natural: ['despulpado', 'fermentacion', 'lavado'], honey: ['fermentacion', 'lavado'] }
+function noAplica (clave) {
+  return (NO_SE_HACEN[loteActual.value?.tipo_proceso] || []).includes(clave)
+}
+
+// Arma la linea de tiempo completa (todas las etapas siempre visibles, en orden),
 // marcando cuales ya se registraron y cuales siguen pendientes (RF12).
 const lineaDeTiempo = computed(() =>
   ETAPAS.map(e => {
@@ -234,7 +352,7 @@ async function guardarEtapa () {
 function confirmarEliminarEtapa (etapa) {
   $q.dialog({
     title: 'Eliminar etapa',
-    message: `¿Seguro que quieres eliminar el registro de "${etapa.etapa}"?`,
+    message: `¿Seguro que quieres eliminar el registro de "${ETAPAS.find(e => e.clave === etapa.etapa)?.etiqueta || etapa.etapa}"?`,
     cancel: true,
     persistent: true
   }).onOk(async () => {
@@ -258,3 +376,14 @@ onMounted(async () => {
   }
 })
 </script>
+
+<style scoped>
+.toggle-proceso {
+  border: 1px solid rgba(139, 69, 19, 0.35);
+  border-radius: 12px;
+}
+.peso-fijo {
+  padding: 4px 12px;
+  border-left: 3px solid #b8842a;
+}
+</style>

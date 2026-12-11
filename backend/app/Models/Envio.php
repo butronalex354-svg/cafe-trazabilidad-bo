@@ -19,6 +19,11 @@ class Envio extends Model
         'lugar',
         'lat',
         'lng',
+        'medio',
+        'ruta',
+        'distancia_km',
+        'duracion_h',
+        'ruta_fuente',
         'created_at',
     ];
 
@@ -26,6 +31,9 @@ class Envio extends Model
         'fecha' => 'date',
         'lat' => 'float',
         'lng' => 'float',
+        'ruta' => 'array',
+        'distancia_km' => 'float',
+        'duracion_h' => 'float',
         'created_at' => 'datetime',
     ];
 

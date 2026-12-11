@@ -409,7 +409,8 @@ const COLORES_NOTIFICACION = {
   cuenta_pendiente: 'primary',
   reclamo_pendiente: 'deep-orange-7',
   lote_para_exportar: 'teal-7',
-  copia_atrasada: 'indigo-6'
+  copia_atrasada: 'indigo-6',
+  password_olvidada: 'purple-6'
 }
 const colorNotificacion = tipo => COLORES_NOTIFICACION[tipo] || 'brown-7'
 

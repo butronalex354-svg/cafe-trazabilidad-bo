@@ -184,8 +184,15 @@
                 <q-badge :color="colorClasificacion(c.clasificacion)" :label="c.clasificacion || 'Sin clasificar'" />
               </q-item-label>
               <q-item-label caption>
-                Humedad {{ c.humedad != null ? c.humedad + '%' : '-' }} · Defectos {{ c.defectos ?? '-' }} · {{ formatearFecha(c.fecha) }}
+                Humedad {{ c.humedad != null ? c.humedad + '%' : '-' }} · Defectos {{ c.defectos ?? '-' }}<template v-if="c.criba"> · Criba {{ c.criba }}</template> · {{ formatearFecha(c.fecha) }}
               </q-item-label>
+              <q-item-label v-if="c.puntaje_taza != null" caption>
+                <q-badge :color="nivelSca(c.puntaje_taza).color" class="q-mr-xs">
+                  <q-icon name="emoji_events" size="12px" class="q-mr-xs" />{{ formatoNumero(c.puntaje_taza, 2) }} pts SCA · {{ nivelSca(c.puntaje_taza).nombre }}
+                </q-badge>
+                <span v-if="nivelSca(c.puntaje_taza).especialidad" class="text-green-9 text-weight-medium">Café de especialidad</span>
+              </q-item-label>
+              <q-item-label v-if="c.notas_cata" caption class="text-brown-8">Notas de cata: {{ c.notas_cata }}</q-item-label>
               <q-item-label v-if="c.observaciones" caption class="text-grey-7">{{ c.observaciones }}</q-item-label>
             </q-item-section>
             <q-item-section side>
@@ -242,8 +249,26 @@
               </q-icon>
             </template>
           </q-input>
-          <q-input v-model.number="formControl.humedad" label="Humedad (%)" type="number" step="0.1" min="0" max="100" dense outlined />
+          <q-input
+            v-model.number="formControl.humedad"
+            label="Humedad (%)" type="number" step="0.1" min="0" max="100" dense outlined
+            :hint="formControl.humedad > 12.5 ? 'Muy húmedo: para exportar se pide entre 10 % y 12 %' : 'Para exportar se pide entre 10 % y 12 %'"
+          />
           <q-input v-model.number="formControl.defectos" label="Defectos encontrados" type="number" min="0" dense outlined />
+          <q-input
+            v-model.number="formControl.criba"
+            label="Criba (tamaño del grano, opcional)" type="number" min="10" max="20" step="1" dense outlined
+            hint="Ej. criba 16 = el grano no pasa por agujeros de 16/64 de pulgada"
+          />
+          <div class="cata-caja">
+            <div class="text-caption text-weight-medium text-brown-9">Catación (opcional)</div>
+            <q-input
+              v-model.number="formControl.puntaje_taza"
+              label="Puntaje de taza (SCA, de 0 a 100)" type="number" min="0" max="100" step="0.25" dense outlined
+              :hint="formControl.puntaje_taza != null && formControl.puntaje_taza !== '' ? `${nivelSca(formControl.puntaje_taza).nombre}${nivelSca(formControl.puntaje_taza).especialidad ? ' · café de especialidad' : ''}` : 'Desde 80 puntos es café de especialidad'"
+            />
+            <q-input v-model="formControl.notas_cata" label="Notas de cata" placeholder="Ej. chocolate, cítricos, panela" maxlength="255" dense outlined class="q-mt-sm" />
+          </div>
           <q-select
             v-model="formControl.clasificacion"
             :options="opcionesClasificacion"
@@ -339,6 +364,7 @@ import { useProduccionStore } from '@/stores/produccion'
 import { useCalidadStore } from '@/stores/calidad'
 import { urlDelBackend } from '@/utils/backend'
 import { aFecha, diasPermitidos, mesActual } from '@/utils/fechas'
+import { nivelSca, formatoNumero } from '@/utils/cafe'
 
 const $q = useQuasar()
 const route = useRoute()
@@ -518,7 +544,7 @@ const opcionesClasificacion = [
   { label: 'Tercera', value: 'tercera' },
   { label: 'Exportación', value: 'exportacion' }
 ]
-const formControl = ref({ fecha: '', humedad: null, defectos: null, clasificacion: null, observaciones: '' })
+const formControl = ref({ fecha: '', humedad: null, defectos: null, clasificacion: null, observaciones: '', puntaje_taza: null, notas_cata: '', criba: null })
 const controlEditando = ref(null) // null = creando uno nuevo; si tiene valor, se esta editando ese
 
 const cosechasDeParcela = computed(() =>
@@ -547,7 +573,7 @@ watch(loteSeleccionado, (id) => {
 
 function abrirNuevoControl () {
   controlEditando.value = null
-  formControl.value = { fecha: '', humedad: null, defectos: null, clasificacion: null, observaciones: '' }
+  formControl.value = { fecha: '', humedad: null, defectos: null, clasificacion: null, observaciones: '', puntaje_taza: null, notas_cata: '', criba: null }
   dlgControl.value = true
 }
 
@@ -558,7 +584,10 @@ function abrirEditarControl (control) {
     humedad: control.humedad != null ? Number(control.humedad) : null,
     defectos: control.defectos,
     clasificacion: control.clasificacion,
-    observaciones: control.observaciones || ''
+    observaciones: control.observaciones || '',
+    puntaje_taza: control.puntaje_taza != null ? Number(control.puntaje_taza) : null,
+    notas_cata: control.notas_cata || '',
+    criba: control.criba ?? null
   }
   dlgControl.value = true
 }
@@ -568,6 +597,17 @@ async function guardarControl () {
     $q.notify({ type: 'negative', message: 'Completa la fecha.' })
     return
   }
+  const vacio = v => v === null || v === undefined || v === ''
+  const puntaje = formControl.value.puntaje_taza
+  if (!vacio(puntaje) && (puntaje < 0 || puntaje > 100)) {
+    $q.notify({ type: 'negative', message: 'El puntaje de taza va de 0 a 100.' })
+    return
+  }
+  if (!vacio(formControl.value.criba) && (formControl.value.criba < 10 || formControl.value.criba > 20)) {
+    $q.notify({ type: 'negative', message: 'La criba va de 10 a 20.' })
+    return
+  }
+  for (const campo of ['puntaje_taza', 'criba']) if (vacio(formControl.value[campo])) formControl.value[campo] = null
   guardandoControl.value = true
   try {
     if (controlEditando.value) {
@@ -636,6 +676,11 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.cata-caja {
+  padding: 8px 10px;
+  border: 1px dashed rgba(139, 69, 19, 0.35);
+  border-radius: 10px;
+}
 .stat-card {
   background: linear-gradient(165deg, #fff6e6 0%, #f7e4bf 100%);
   border: 1px solid rgba(224, 168, 74, 0.4) !important;

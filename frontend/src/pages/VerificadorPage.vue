@@ -72,10 +72,45 @@
               :poligono="verificacion.detalle.verificacion.cosecha.parcela.poligono"
               :hectareas="verificacion.detalle.verificacion.cosecha.parcela.tamano_terreno"
               :etiqueta="verificacion.detalle.verificacion.cosecha.parcela.nombre_parcela"
-              :height="160"
+              :height="220"
+              :perdida-bosque="verBosque"
               fill
             />
             <div v-else class="text-grey-7 text-caption">Esta parcela no tiene ubicación GPS registrada.</div>
+            <div v-if="parcelaDetalle?.altitud_msnm || lugarParcela(parcelaDetalle)" class="text-caption text-grey-8 q-mt-xs">
+              <q-icon name="terrain" size="14px" />
+              {{ [parcelaDetalle.altitud_msnm ? Number(parcelaDetalle.altitud_msnm).toLocaleString('es-BO') + ' m s. n. m.' : '', lugarParcela(parcelaDetalle)].filter(Boolean).join(' · ') }}
+            </div>
+          </q-card-section>
+
+          <q-separator />
+
+          <!-- Deforestacion: lo piden los compradores de Europa (fecha de corte 31/12/2020) -->
+          <q-card-section v-if="parcelaDetalle">
+            <div class="text-subtitle2 text-brown-8 q-mb-xs">Deforestación</div>
+            <q-toggle v-model="verBosque" dense color="red-7" label="Mostrar en el mapa el bosque perdido (Global Forest Watch)" class="q-mb-xs" />
+            <div class="text-caption text-grey-7 q-mb-sm">
+              Mira en el mapa satelital si dentro del borde de la parcela hay bosque perdido desde 2021 (en rojo).
+              Los compradores de Europa piden café de tierras que no se deforestaron después del 31/12/2020.
+            </div>
+            <div v-if="parcelaDetalle.deforestacion" class="q-mb-sm">
+              <q-chip
+                dense square
+                :icon="parcelaDetalle.deforestacion === 'sin_deforestacion' ? 'forest' : 'warning'"
+                :color="parcelaDetalle.deforestacion === 'sin_deforestacion' ? 'green-1' : 'orange-1'"
+                :text-color="parcelaDetalle.deforestacion === 'sin_deforestacion' ? 'green-10' : 'deep-orange-10'"
+              >
+                {{ parcelaDetalle.deforestacion === 'sin_deforestacion' ? 'Sin deforestación' : 'Con deforestación' }}
+                <template v-if="parcelaDetalle.deforestacion_revisada_el"> · revisada el {{ formatearDia(parcelaDetalle.deforestacion_revisada_el) }}</template>
+              </q-chip>
+            </div>
+            <div v-if="!bordeValido(parcelaDetalle.poligono)" class="text-caption text-orange-9">
+              <q-icon name="info" size="14px" /> La parcela no tiene el borde dibujado: pídeselo al productor marcando el lote como "Observado".
+            </div>
+            <div v-else class="row q-gutter-sm">
+              <q-btn outline no-caps dense color="green-8" icon="forest" label="Sin deforestación" :loading="revisandoBosque === 'sin_deforestacion'" @click="revisarBosque('sin_deforestacion')" />
+              <q-btn outline no-caps dense color="deep-orange-8" icon="warning" label="Con deforestación" :loading="revisandoBosque === 'con_deforestacion'" @click="revisarBosque('con_deforestacion')" />
+            </div>
           </q-card-section>
 
           <q-separator />
@@ -86,6 +121,11 @@
               {{ verificacion.detalle.verificacion.cosecha.cantidad }} kg ·
               {{ verificacion.detalle.verificacion.cosecha.variedad_cafe }} ·
               Cosechado: {{ formatearFecha(verificacion.detalle.verificacion.cosecha.fecha) }}
+            </div>
+            <div v-if="cosechaDetalle?.tipo_proceso || cosechaDetalle?.kg_oro" class="text-caption text-grey-8">
+              <template v-if="cosechaDetalle.tipo_proceso">Proceso {{ nombreProceso(cosechaDetalle.tipo_proceso).toLowerCase() }}</template>
+              <template v-if="cosechaDetalle.kg_pergamino"> · {{ cosechaDetalle.kg_pergamino }} kg pergamino</template>
+              <template v-if="cosechaDetalle.kg_oro"> · {{ cosechaDetalle.kg_oro }} kg oro</template>
             </div>
           </q-card-section>
 
@@ -99,7 +139,7 @@
             <ListaVerMas v-else :items="verificacion.detalle.verificacion.cosecha.etapas_procesamiento || []" v-slot="{ items }">
               <q-list dense>
                 <q-item v-for="e in items" :key="e.id">
-                  <q-item-section>{{ [e.etapa, formatearFecha(e.fecha), textoDuracion(e.duracion_horas), e.responsable].filter(Boolean).join(' · ') }}</q-item-section>
+                  <q-item-section>{{ [nombreEtapa(e.etapa), formatearFecha(e.fecha), textoDuracion(e.duracion_horas), e.responsable].filter(Boolean).join(' · ') }}</q-item-section>
                 </q-item>
               </q-list>
             </ListaVerMas>
@@ -166,6 +206,9 @@ import { useVerificacionStore } from '@/stores/verificacion'
 import ParcelaMapView from '@/components/ParcelaMapView.vue'
 import ListaVerMas from '@/components/ListaVerMas.vue'
 import { textoDuracion } from '@/utils/duracion'
+import { bordeValido } from '@/utils/geo'
+import { lugarParcela, nombreProceso, nombreEtapa, nivelSca } from '@/utils/cafe'
+import { aFecha } from '@/utils/fechas'
 
 const $q = useQuasar()
 const route = useRoute()
@@ -247,7 +290,9 @@ const itemsCalidad = computed(() => {
   return [
     ...(d.verificacion?.cosecha?.controles_calidad || []).map(c => ({
       clave: 'cc-' + c.id,
-      texto: `Control de calidad: humedad ${c.humedad}%, ${c.defectos} defectos, clasificación ${c.clasificacion}`
+      texto: `Control de calidad: humedad ${c.humedad}%, ${c.defectos} defectos, clasificación ${c.clasificacion}` +
+        (c.puntaje_taza != null ? `, taza ${c.puntaje_taza} pts SCA (${nivelSca(c.puntaje_taza).nombre.toLowerCase()})` : '') +
+        (c.notas_cata ? `, notas: ${c.notas_cata}` : '')
     })),
     ...(d.diagnosticos_parcela || []).map(x => ({
       clave: 'd-' + x.id,
@@ -255,6 +300,27 @@ const itemsCalidad = computed(() => {
     }))
   ]
 })
+
+const cosechaDetalle = computed(() => verificacion.detalle?.verificacion?.cosecha || null)
+const parcelaDetalle = computed(() => cosechaDetalle.value?.parcela || null)
+const verBosque = ref(true)
+const revisandoBosque = ref(null)
+
+function formatearDia (fecha) {
+  return fecha ? aFecha(fecha).toLocaleDateString('es-BO') : ''
+}
+
+async function revisarBosque (resultado) {
+  revisandoBosque.value = resultado
+  try {
+    const data = await verificacion.revisarDeforestacion(parcelaDetalle.value.id, resultado)
+    $q.notify({ type: 'positive', message: data.message || 'Revisión guardada.' })
+  } catch (err) {
+    $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo guardar la revisión.' })
+  } finally {
+    revisandoBosque.value = null
+  }
+}
 
 const dlgDetalle = ref(false)
 const resolviendo = ref(false)

@@ -30,13 +30,14 @@ class TrazabilidadController extends Controller
     public function porCodigo(string $codigo)
     {
         $cosecha = Cosecha::with([
-                'parcela.productor',
+                'parcela.productor.certificaciones',
                 'etapasProcesamiento',
                 'controlesCalidad',
                 'verificacion',
                 'inventario',
                 'exportacion',
                 'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id'),
+                'documentos' => fn ($q) => $q->orderBy('id'),
             ])
             ->where('codigo_trazabilidad', $codigo)
             ->first();
@@ -48,6 +49,12 @@ class TrazabilidadController extends Controller
         // La pagina es publica: el destino y la ruta se muestran, pero no el
         // nombre de la empresa que compra (dato comercial del exportador).
         $cosecha->exportacion?->makeHidden(['comprador']);
+        // El precio al productor solo si el Administrador eligio mostrarlo
+        if ($cosecha->exportacion && ! $cosecha->exportacion->mostrar_precio) {
+            $cosecha->exportacion->makeHidden(['precio_productor_bs']);
+        }
+        // Del productor solo se muestra lo necesario para contactarlo (no su CI ni su direccion)
+        $cosecha->parcela?->productor?->makeHidden(['ci', 'direccion', 'telefono', 'usuario_id']);
 
         return response()->json($cosecha);
     }

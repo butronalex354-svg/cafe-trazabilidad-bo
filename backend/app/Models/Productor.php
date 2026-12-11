@@ -38,4 +38,10 @@ class Productor extends Model
     {
         return $this->hasMany(Alerta::class, 'productor_id');
     }
+
+    // Organico, comercio justo, Rainforest...
+    public function certificaciones(): HasMany
+    {
+        return $this->hasMany(Certificacion::class, 'productor_id');
+    }
 }

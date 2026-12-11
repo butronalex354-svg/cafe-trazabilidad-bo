@@ -2,40 +2,147 @@
   <div ref="raiz">
     <MapaCafe :height="height" :centro="[-16.5, -66.5]" :zoom="4" :idioma="idioma" :texto-volver="t.verRuta" @listo="alEstarListo" @volver="verRuta" />
     <div class="leyenda-ruta">
-      <span><span class="muestra-pin"></span>{{ t.origen }}</span>
-      <span><span class="muestra-etapa">1</span>{{ t.etapas }}</span>
+      <span v-if="origen"><span class="muestra-pin"></span>{{ t.origen }}</span>
+      <span v-if="hayPuntos"><span class="muestra-etapa">1</span>{{ t.etapas }}</span>
+      <span v-if="hayVehiculo"><q-icon :name="iconoMedioActual" size="16px" color="amber-8" />{{ t.ahora }}</span>
+      <span><span class="muestra-linea muestra-linea--camion"></span>{{ t.camion }}</span>
+      <span v-if="hayBarco"><span class="muestra-linea muestra-linea--barco"></span>{{ t.barco }}</span>
+      <span v-if="hayPendiente"><span class="muestra-linea muestra-linea--pendiente"></span>{{ t.falta }}</span>
+      <span v-if="hayGps"><span class="muestra-linea muestra-linea--gps"></span>{{ t.gps }}</span>
       <span v-if="destino"><span class="muestra-destino">⚑</span>{{ t.destino }}</span>
-      <span v-if="!hayPuntos" class="text-grey-7">{{ t.sinPuntos }}</span>
+      <span v-if="parcela && !hayPuntos" class="text-grey-7">{{ t.sinPuntos }}</span>
+    </div>
+
+    <!-- Hora estimada de llegada, como en Google Maps -->
+    <div v-if="mostrarLlegada && estimacion" class="llegada q-mt-sm" role="status" aria-live="polite">
+      <template v-if="estimacion.entregado">
+        <q-icon name="check_circle" color="positive" size="22px" />
+        <div><b>{{ t.entregado }}</b></div>
+      </template>
+      <template v-else>
+        <q-icon :name="iconoMedioActual" color="amber-8" size="26px" class="llegada__icono" />
+        <div class="llegada__texto">
+          <div class="text-caption text-grey-8">{{ t.llegada }}</div>
+          <div class="llegada__fecha">{{ fechaLlegada }}</div>
+          <div class="text-body2">
+            {{ t.faltan(formatoNumero(estimacion.km_restantes)) }} · ≈ {{ duracion(estimacion.horas.total) }}
+          </div>
+          <div class="llegada__desglose">
+            <q-chip v-if="estimacion.horas.manejo" dense square icon="local_shipping" color="amber-1" text-color="brown-9">{{ t.manejo }} {{ duracion(estimacion.horas.manejo) }}</q-chip>
+            <q-chip v-if="estimacion.horas.descansos" dense square icon="hotel" color="amber-1" text-color="brown-9">{{ t.descansos }} {{ duracion(estimacion.horas.descansos) }}</q-chip>
+            <q-chip v-if="estimacion.horas.navegacion" dense square icon="directions_boat" color="blue-1" text-color="blue-10">{{ t.navegacion }} {{ duracion(estimacion.horas.navegacion) }}</q-chip>
+            <q-chip v-for="(e, i) in estimacion.esperas" :key="i" dense square icon="schedule" color="orange-1" text-color="deep-orange-10">{{ t.esperas[e.motivo] || e.motivo }} {{ duracion(e.horas) }}</q-chip>
+          </div>
+          <div class="text-caption text-grey-8">
+            <q-icon :name="estimacion.desde?.tipo === 'gps' ? 'my_location' : 'place'" size="14px" />
+            {{ textoDesde }}
+          </div>
+          <div v-if="estimacion.aproximada" class="text-caption text-orange-9">
+            <q-icon name="info" size="14px" /> {{ t.aproximada }}
+          </div>
+          <div class="text-caption text-grey-6">{{ t.aviso }}</div>
+        </div>
+      </template>
     </div>
   </div>
 </template>
 
 <script setup>
-// Mapa de la ruta de un lote exportado: la parcela de origen, cada etapa del
-// envio con su punto GPS (numeradas en orden), la linea por donde ya paso y,
-// punteada, lo que falta hasta el destino. Se usa en el panel del
-// Administrador y en la pagina publica del QR (que puede estar en ingles).
-import { computed, onBeforeUnmount, ref } from 'vue'
+// Mapa de la ruta de un lote exportado, como Google Maps:
+// - la parcela de origen y cada etapa del envio numerada;
+// - entre etapa y etapa, el camino real (por carretera en dorado, por mar en
+//   azul) que calculo el servidor; los envios viejos sin camino, en recta;
+// - el rastro del GPS del celular del chofer (verde) y el camion o barco donde
+//   esta ahora;
+// - punteado, lo que falta hasta el destino, y abajo la hora estimada de
+//   llegada con su desglose (manejo, descansos, mar, frontera, puerto, aduana).
+// Con url-seguimiento se actualiza solo cada minuto mientras se ve.
+// Se usa en el panel del Administrador, en la pagina publica del QR (que puede
+// estar en ingles) y en la pantalla del chofer.
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import L from 'leaflet'
+import { api } from '@/boot/axios'
 import MapaCafe from '@/components/mapa/MapaCafe.vue'
 import { centro as centroPoligono, bordeValido } from '@/utils/geo'
-import { iconoPin, iconoEtapa, iconoDestino, lineaRuta, escapar } from '@/utils/capasMapa'
+import { iconoPin, iconoEtapa, iconoDestino, lineaRuta, lineaTramo, lineaGps, iconoVehiculo, mismaVuelta, escapar } from '@/utils/capasMapa'
 
 const props = defineProps({
   parcela: { type: Object, default: null }, // { ubicacion: "lat, lng", poligono, nombre_parcela }
-  envios: { type: Array, default: () => [] }, // [{ estado, fecha, lugar, lat, lng }]
-  exportacion: { type: Object, default: null }, // { ciudad_destino, pais_destino, lat_destino, lng_destino }
+  envios: { type: Array, default: () => [] }, // [{ estado, fecha, lugar, lat, lng, medio, ruta }]
+  exportacion: { type: Object, default: null }, // { ciudad_destino, pais_destino, lat_destino, lng_destino, medio_transporte }
   etiquetaEstado: { type: Function, default: e => e },
   formatearFecha: { type: Function, default: f => f },
   height: { type: String, default: '340px' },
-  idioma: { type: String, default: 'es' }
+  idioma: { type: String, default: 'es' },
+  // { recorrido_gps, ultima_posicion_gps, estimacion } ya cargado...
+  seguimiento: { type: Object, default: null },
+  // ...o de donde pedirlo (y refrescarlo cada minuto)
+  urlSeguimiento: { type: String, default: '' },
+  mostrarLlegada: { type: Boolean, default: true }
 })
+const emit = defineEmits(['seguimiento'])
 
 const TEXTOS = {
-  es: { verRuta: 'Ver toda la ruta', origen: 'Parcela de origen', etapas: 'Etapas del envío', destino: 'Destino', sinPuntos: 'Todavía no hay puntos GPS cargados en el envío.' },
-  en: { verRuta: 'Show the whole route', origen: 'Farm of origin', etapas: 'Shipping stages', destino: 'Destination', sinPuntos: 'No GPS points have been recorded for this shipment yet.' }
+  es: {
+    verRuta: 'Ver toda la ruta',
+    origen: 'Parcela de origen',
+    etapas: 'Etapas del envío',
+    camion: 'Por carretera',
+    barco: 'Por mar',
+    falta: 'Falta recorrer',
+    gps: 'GPS del chofer',
+    destino: 'Destino',
+    sinPuntos: 'Todavía no se cargó ninguna etapa del envío con su ubicación.',
+    ahora: 'Aquí está ahora',
+    entregado: 'El lote ya fue entregado al comprador.',
+    llegada: 'Llegada estimada',
+    faltan: km => `Faltan ${km} km`,
+    manejo: 'Manejo',
+    descansos: 'Descansos del chofer',
+    navegacion: 'En barco',
+    esperas: { frontera: 'Frontera', puerto: 'Puerto', aduana_destino: 'Aduana de destino' },
+    desdeGps: (lugar, hace) => `Desde la ubicación del chofer${lugar ? ' (' + lugar + ')' : ''}, ${hace}`,
+    desdeEtapa: lugar => `Desde el último estado cargado${lugar ? ': ' + lugar : ''}`,
+    desdeOrigen: 'Desde la parcela (todavía no salió)',
+    aproximada: 'Distancia aproximada en línea recta: el servicio de rutas no respondió.',
+    aviso: 'Es un cálculo: el tiempo real cambia con el tráfico, el clima, los bloqueos y los trámites.',
+    hace: m => m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`,
+    dias: (d, h) => h ? `${d} ${d === 1 ? 'día' : 'días'} y ${h} h` : `${d} ${d === 1 ? 'día' : 'días'}`,
+    locale: 'es-BO'
+  },
+  en: {
+    verRuta: 'Show the whole route',
+    origen: 'Farm of origin',
+    etapas: 'Shipping stages',
+    camion: 'By road',
+    barco: 'By sea',
+    falta: 'Still to go',
+    gps: "Driver's GPS",
+    destino: 'Destination',
+    sinPuntos: 'No shipping stage with a location has been recorded yet.',
+    ahora: 'It is here now',
+    entregado: 'The lot has already been delivered to the buyer.',
+    llegada: 'Estimated arrival',
+    faltan: km => `${km} km to go`,
+    manejo: 'Driving',
+    descansos: 'Driver rest',
+    navegacion: 'At sea',
+    esperas: { frontera: 'Border', puerto: 'Port', aduana_destino: 'Destination customs' },
+    desdeGps: (lugar, hace) => `From the driver's location${lugar ? ' (' + lugar + ')' : ''}, ${hace}`,
+    desdeEtapa: lugar => `From the last recorded stage${lugar ? ': ' + lugar : ''}`,
+    desdeOrigen: 'From the farm (it has not left yet)',
+    aproximada: 'Approximate straight-line distance: the routing service did not respond.',
+    aviso: 'This is an estimate: traffic, weather, road blocks and paperwork change the real time.',
+    hace: m => m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`,
+    dias: (d, h) => h ? `${d} ${d === 1 ? 'day' : 'days'} ${h} h` : `${d} ${d === 1 ? 'day' : 'days'}`,
+    locale: 'en-US'
+  }
 }
 const t = computed(() => TEXTOS[props.idioma] || TEXTOS.es)
+
+const vivo = ref(props.seguimiento)
+watch(() => props.seguimiento, v => { vivo.value = v; dibujar() })
+const estimacion = computed(() => vivo.value?.estimacion || null)
 
 const origen = computed(() => {
   const p = props.parcela
@@ -50,54 +157,195 @@ const origen = computed(() => {
   }
   return null
 })
-const etapas = computed(() => props.envios.filter(e => Number.isFinite(Number(e.lat)) && Number.isFinite(Number(e.lng)) && e.lat !== null && e.lng !== null))
+const etapas = computed(() => props.envios.filter(e => e.lat !== null && e.lat !== undefined && Number.isFinite(Number(e.lat)) && Number.isFinite(Number(e.lng))))
 const destino = computed(() => {
   const x = props.exportacion
   return x && x.lat_destino !== null && x.lat_destino !== undefined ? [Number(x.lat_destino), Number(x.lng_destino)] : null
 })
 const hayPuntos = computed(() => etapas.value.length > 0)
+const hayGps = computed(() => (vivo.value?.recorrido_gps?.length || 0) >= 2)
+const hayBarco = computed(() => props.exportacion?.medio_transporte === 'barco' || props.envios.some(e => e.medio === 'barco'))
+const hayPendiente = computed(() => (estimacion.value?.tramos?.length || 0) > 0)
+const entregado = computed(() => props.envios.some(e => e.estado === 'entregado') || !!estimacion.value?.entregado)
+const medioActual = computed(() => estimacion.value?.tramos?.[0]?.medio || [...props.envios].reverse().find(e => e.medio)?.medio || 'camion')
+const iconoMedioActual = computed(() => medioActual.value === 'barco' ? 'directions_boat' : 'local_shipping')
+// El camion (o barco) se dibuja donde esta ahora, salvo si todavia esta en la parcela
+const hayVehiculo = computed(() => {
+  const est = estimacion.value
+  return !!(est && !est.entregado && est.desde && (est.desde.tipo !== 'origen' || !origen.value))
+})
 
-function alEstarListo (mapa) {
+// ---------- Textos del recuadro de llegada ----------
+const fechaLlegada = computed(() => {
+  const iso = estimacion.value?.llegada_estimada
+  if (!iso) return ''
+  const texto = new Date(iso).toLocaleString(t.value.locale, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+  return texto.charAt(0).toUpperCase() + texto.slice(1)
+})
+const ahora = ref(Date.now())
+const textoDesde = computed(() => {
+  const d = estimacion.value?.desde
+  if (!d) return ''
+  if (d.tipo === 'gps') {
+    const minutos = d.hora ? Math.max(0, Math.round((ahora.value - new Date(d.hora).getTime()) / 60000)) : 0
+    return t.value.desdeGps(d.lugar, t.value.hace(minutos))
+  }
+  if (d.tipo === 'etapa') return t.value.desdeEtapa(d.lugar)
+  return t.value.desdeOrigen
+})
+function duracion (horas) {
+  const h = Number(horas) || 0
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))} min`
+  if (h < 24) return `${Math.round(h)} h`
+  const dias = Math.floor(h / 24)
+  return t.value.dias(dias, Math.round(h - dias * 24))
+}
+function formatoNumero (n) {
+  return Number(n || 0).toLocaleString(t.value.locale)
+}
+
+// ---------- Dibujo ----------
+// Corre toda una linea una vuelta entera (360°) para que empiece del mismo
+// lado del mundo que lo anterior (rutas por el Pacifico hacia Asia).
+function alinear (puntos, referenciaLng) {
+  if (!puntos?.length || !Number.isFinite(referenciaLng)) return puntos || []
+  const [, lng0] = mismaVuelta(puntos[0][0], puntos[0][1], referenciaLng)
+  const corrimiento = lng0 - puntos[0][1]
+  return corrimiento ? puntos.map(([la, ln]) => [la, ln + corrimiento]) : puntos
+}
+
+function popupEtapa (e, i) {
+  const partes = [`<b>${i + 1}. ${escapar(props.etiquetaEstado(e.estado))}</b>`]
+  if (e.lugar) partes.push(escapar(e.lugar))
+  partes.push(escapar(props.formatearFecha(e.fecha)))
+  if (e.distancia_km) partes.push(`${Number(e.distancia_km).toLocaleString(t.value.locale)} km`)
+  return partes.join('<br>')
+}
+
+function dibujar () {
+  if (!mapaActual) return
+  capa.clearLayers()
   const puntos = []
+  let previo = null
+
   if (origen.value) {
-    L.marker(origen.value, { icon: iconoPin, title: t.value.origen }).addTo(mapa)
+    L.marker(origen.value, { icon: iconoPin, title: t.value.origen }).addTo(capa)
       .bindPopup(`<b>${escapar(t.value.origen)}</b><br>${escapar(props.parcela?.nombre_parcela || '')}`)
     puntos.push(origen.value)
+    previo = origen.value
   }
+
   etapas.value.forEach((e, i) => {
-    const p = [Number(e.lat), Number(e.lng)]
-    L.marker(p, { icon: iconoEtapa(i + 1, e.estado), zIndexOffset: 100 + i }).addTo(mapa)
-      .bindPopup(`<b>${i + 1}. ${escapar(props.etiquetaEstado(e.estado))}</b>${e.lugar ? '<br>' + escapar(e.lugar) : ''}<br>${escapar(props.formatearFecha(e.fecha))}`)
+    let p = [Number(e.lat), Number(e.lng)]
+    if (Array.isArray(e.ruta) && e.ruta.length >= 2) {
+      const camino = alinear(e.ruta, previo?.[1])
+      lineaTramo(camino, e.medio || 'camion').addTo(capa)
+      puntos.push(...camino)
+      p = mismaVuelta(p[0], p[1], camino[camino.length - 1][1])
+    } else {
+      if (previo) p = mismaVuelta(p[0], p[1], previo[1])
+      if (previo) lineaRuta([previo, p]).addTo(capa)
+    }
+    L.marker(p, { icon: iconoEtapa(i + 1, e.estado), zIndexOffset: 100 + i }).addTo(capa).bindPopup(popupEtapa(e, i))
     puntos.push(p)
+    previo = p
   })
-  if (puntos.length >= 2) lineaRuta(puntos).addTo(mapa)
+
+  // Rastro del GPS del chofer
+  if (hayGps.value) {
+    const rastro = alinear(vivo.value.recorrido_gps, previo?.[1] ?? origen.value?.[1])
+    lineaGps(rastro).addTo(capa)
+    puntos.push(...rastro)
+  }
+
+  // Donde esta ahora y lo que falta
+  const est = estimacion.value
+  let finCamino = previo
+  if (est && !est.entregado && est.desde) {
+    const ref = previo?.[1]
+    const aqui = mismaVuelta(Number(est.desde.lat), Number(est.desde.lng), ref)
+    let anterior = aqui
+    for (const tramo of est.tramos || []) {
+      if (!Array.isArray(tramo.geometria) || tramo.geometria.length < 2) continue
+      const camino = alinear(tramo.geometria, anterior[1])
+      lineaTramo(camino, tramo.medio, { pendiente: true }).addTo(capa)
+      puntos.push(...camino)
+      anterior = camino[camino.length - 1]
+    }
+    finCamino = anterior
+    const enVivo = est.desde.tipo === 'gps' && est.desde.hora && (Date.now() - new Date(est.desde.hora).getTime()) < 30 * 60000
+    if (hayVehiculo.value) {
+      L.marker(aqui, { icon: iconoVehiculo(medioActual.value, { enVivo }), zIndexOffset: 1000, title: t.value.ahora }).addTo(capa)
+        .bindPopup(`<b>${escapar(t.value.ahora)}</b>${est.desde.lugar ? '<br>' + escapar(est.desde.lugar) : ''}<br>${escapar(textoDesde.value)}`)
+      puntos.push(aqui)
+    }
+  }
 
   if (destino.value) {
     const x = props.exportacion
-    L.marker(destino.value, { icon: iconoDestino, zIndexOffset: 50 }).addTo(mapa)
+    const d = mismaVuelta(destino.value[0], destino.value[1], finCamino?.[1])
+    L.marker(d, { icon: iconoDestino, zIndexOffset: 50 }).addTo(capa)
       .bindPopup(`<b>${escapar(t.value.destino)}</b><br>${escapar([x.ciudad_destino, x.pais_destino].filter(Boolean).join(', '))}`)
-    const ultimo = puntos[puntos.length - 1]
-    const entregado = props.envios.some(e => e.estado === 'entregado')
-    if (ultimo) lineaRuta([ultimo, destino.value], { pendiente: !entregado }).addTo(mapa)
-    puntos.push(destino.value)
+    // Sin calculo de ruta (envios viejos o en avion): recta punteada hasta el destino
+    if (!hayPendiente.value && previo && !entregado.value) lineaRuta([previo, d], { pendiente: true }).addTo(capa)
+    puntos.push(d)
   }
 
   limites = puntos.length ? L.latLngBounds(puntos) : null
-  mapaActual = mapa
   encuadrar()
-  // Dentro de un panel cerrado (q-expansion-item) el mapa nace con tamaño 0 y
-  // el encuadre sale mal: se repite cada vez que el contenedor cambia de
-  // tamaño (al abrir el panel), hasta que la persona mueve el mapa.
-  observador = new ResizeObserver(() => { mapaActual?.invalidateSize(); encuadrar() })
-  observador.observe(raiz.value)
-  for (const ev of ['mousedown', 'touchstart', 'wheel']) raiz.value.addEventListener(ev, () => { usuarioMovio = true }, { passive: true })
 }
 
 const raiz = ref(null)
+const capa = L.featureGroup()
 let mapaActual = null
 let limites = null
 let observador = null
 let usuarioMovio = false
+let reloj = null
+let pidiendo = false
+let yaPidio = false
+
+function alEstarListo (mapa) {
+  mapaActual = mapa
+  capa.addTo(mapa)
+  dibujar()
+  // Dentro de un panel cerrado (q-expansion-item) el mapa nace con tamaño 0 y
+  // el encuadre sale mal: se repite cada vez que el contenedor cambia de
+  // tamaño (al abrir el panel), hasta que la persona mueve el mapa. Tambien es
+  // cuando se pide el seguimiento por primera vez (no antes, para no pedir el
+  // de todos los lotes de la lista).
+  observador = new ResizeObserver(() => {
+    mapaActual?.invalidateSize()
+    encuadrar()
+    if (!yaPidio) actualizar()
+  })
+  observador.observe(raiz.value)
+  for (const ev of ['mousedown', 'touchstart', 'wheel']) raiz.value.addEventListener(ev, () => { usuarioMovio = true }, { passive: true })
+  if (props.urlSeguimiento) {
+    reloj = setInterval(() => {
+      ahora.value = Date.now()
+      if (!entregado.value) actualizar()
+    }, 60000)
+  }
+}
+
+async function actualizar () {
+  if (!props.urlSeguimiento || pidiendo) return
+  if (!(raiz.value?.clientWidth > 0) || document.visibilityState === 'hidden') return
+  pidiendo = true
+  yaPidio = true
+  try {
+    const { data } = await api.get(props.urlSeguimiento)
+    vivo.value = data
+    emit('seguimiento', data)
+    dibujar()
+  } catch {
+    // Sin conexion: se queda lo ultimo que se vio y se reintenta al minuto
+  } finally {
+    pidiendo = false
+  }
+}
+
 function encuadrar () {
   if (!mapaActual || !limites || usuarioMovio || !(raiz.value?.clientWidth > 0)) return
   if (limites.getNorthEast().equals(limites.getSouthWest())) mapaActual.setView(limites.getCenter(), 10, { animate: false })
@@ -109,7 +357,11 @@ function verRuta () {
   if (limites.getNorthEast().equals(limites.getSouthWest())) mapaActual.setView(limites.getCenter(), 10)
   else mapaActual.fitBounds(limites, { padding: [36, 36], maxZoom: 12 })
 }
-onBeforeUnmount(() => { observador?.disconnect(); mapaActual = null })
+onBeforeUnmount(() => {
+  observador?.disconnect()
+  clearInterval(reloj)
+  mapaActual = null
+})
 </script>
 
 <style scoped>
@@ -154,5 +406,50 @@ onBeforeUnmount(() => { observador?.disconnect(); mapaActual = null })
   background: #43a047;
   color: #fff;
   font-size: 10px;
+}
+.muestra-linea {
+  display: inline-block;
+  width: 26px;
+  height: 0;
+  border-top: 4px solid #ffb300;
+  border-radius: 2px;
+}
+.muestra-linea--barco {
+  border-top: 4px dashed #1e88e5;
+}
+.muestra-linea--pendiente {
+  border-top: 4px dotted #8d6e63;
+}
+.muestra-linea--gps {
+  border-top-color: #66bb6a;
+}
+.llegada {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid rgba(184, 132, 42, 0.4);
+  border-radius: 14px;
+  background: rgba(255, 248, 225, 0.75);
+  color: #3e2723;
+}
+.llegada__icono {
+  margin-top: 4px;
+}
+.llegada__texto {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.llegada__fecha {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #2e7d32;
+}
+.llegada__desglose {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 2px -2px;
 }
 </style>

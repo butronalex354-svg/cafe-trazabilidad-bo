@@ -14,6 +14,8 @@ use App\Models\Productor;
 use App\Models\Reclamo;
 use App\Models\User;
 use App\Models\Verificacion;
+use App\Models\SolicitudPassword;
+use App\Services\Rutas\EstimadorLlegada;
 use App\Support\AuditoriaLegible;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -65,7 +67,12 @@ class AdministradorController extends Controller
             $query->where('estado', $request->input('estado'));
         }
 
-        return response()->json($query->get());
+        // Quien pidio una contraseña nueva con "¿Olvidaste tu contraseña?"
+        $pidieron = SolicitudPassword::whereNull('atendida_el')->pluck('created_at', 'usuario_id');
+
+        return response()->json($query->get()->each(function (User $u) use ($pidieron) {
+            $u->setAttribute('pidio_password', isset($pidieron[$u->id]) ? Carbon::parse($pidieron[$u->id])->toIso8601String() : null);
+        }));
     }
 
     /**
@@ -293,6 +300,7 @@ class AdministradorController extends Controller
         // crear la suya (ver ExigirCambioPassword), asi el administrador nunca
         // conoce la definitiva.
         $usuario->update(['password' => $request->password, 'debe_cambiar_password' => true]);
+        SolicitudPassword::where('usuario_id', $usuario->id)->whereNull('atendida_el')->update(['atendida_el' => now()]);
         // Cierra las sesiones que tuviera abiertas: si alguien mas estaba
         // usando la cuenta, deja de tener acceso desde ya.
         $usuario->tokens()->delete();
@@ -633,9 +641,12 @@ class AdministradorController extends Controller
                 new OA\Property(property: 'pais_destino', type: 'string', example: 'Alemania'),
                 new OA\Property(property: 'ciudad_destino', type: 'string', example: 'Hamburgo'),
                 new OA\Property(property: 'comprador', type: 'string', description: 'No se muestra en la página pública del QR'),
-                new OA\Property(property: 'medio_transporte', type: 'string', enum: ['camion', 'barco', 'avion']),
-                new OA\Property(property: 'numero_guia', type: 'string', nullable: true, description: 'Guía aérea o número de contenedor'),
-                new OA\Property(property: 'enlace_seguimiento', type: 'string', format: 'uri', nullable: true, description: 'Página de seguimiento de la naviera o aerolínea'),
+                new OA\Property(property: 'medio_transporte', type: 'string', enum: ['camion', 'barco'], description: 'camion: por tierra hasta el destino; barco: en camión hasta el puerto y de ahí por mar'),
+                new OA\Property(property: 'puerto_embarque', type: 'string', enum: ['arica', 'iquique', 'ilo', 'matarani'], nullable: true, description: 'Solo en barco (Arica si no se indica)'),
+                new OA\Property(property: 'numero_guia', type: 'string', nullable: true, description: 'Número de contenedor'),
+                new OA\Property(property: 'enlace_seguimiento', type: 'string', format: 'uri', nullable: true, description: 'Página de seguimiento de la naviera'),
+                new OA\Property(property: 'precio_productor_bs', type: 'number', nullable: true, description: 'Precio pagado al productor, en Bs por quintal (46 kg)'),
+                new OA\Property(property: 'mostrar_precio', type: 'boolean', nullable: true, description: 'Mostrar ese precio en la página pública del QR'),
                 new OA\Property(property: 'lat_destino', type: 'number', nullable: true),
                 new OA\Property(property: 'lng_destino', type: 'number', nullable: true),
             ]
@@ -666,8 +677,13 @@ class AdministradorController extends Controller
             'pais_destino' => 'required|string|max:80',
             'ciudad_destino' => 'required|string|max:120',
             'comprador' => 'required|string|max:150',
-            'medio_transporte' => 'required|in:camion,barco,avion',
+            // Bolivia no tiene mar: o va en camion hasta el destino, o en camion
+            // hasta un puerto y de ahi en barco. (Avion ya no: casi no se usa para cafe.)
+            'medio_transporte' => 'required|in:camion,barco',
+            'puerto_embarque' => 'nullable|in:' . implode(',', array_keys(config('rutas.puertos'))),
             'numero_guia' => 'nullable|string|max:80',
+            'precio_productor_bs' => 'nullable|numeric|min:0|max:100000',
+            'mostrar_precio' => 'nullable|boolean',
             'enlace_seguimiento' => 'nullable|url:http,https|max:500',
             'lat_destino' => 'nullable|numeric|between:-90,90|required_with:lng_destino',
             'lng_destino' => 'nullable|numeric|between:-180,180|required_with:lat_destino',
@@ -676,6 +692,7 @@ class AdministradorController extends Controller
             'ciudad_destino.required' => 'Indica la ciudad o puerto de destino.',
             'comprador.required' => 'Indica quién compra el lote.',
             'medio_transporte.required' => 'Elige el medio de transporte.',
+            'medio_transporte.in' => 'El transporte puede ser en camión (por tierra) o en barco (en camión hasta el puerto y luego por mar).',
             'enlace_seguimiento.url' => 'El enlace de seguimiento tiene que ser una dirección web (https://...).',
         ]);
 
@@ -692,13 +709,22 @@ class AdministradorController extends Controller
                 'cantidad_disponible' => 0,
                 'fecha_actualizacion' => now(config('app.zona_local'))->toDateString(),
             ]);
+            $puerto = $request->medio_transporte === 'barco'
+                ? config('rutas.puertos.' . ($request->input('puerto_embarque') ?: 'arica'))
+                : null;
             Exportacion::updateOrCreate(['cosecha_id' => $cosecha->id], $request->only([
                 'pais_destino', 'ciudad_destino', 'comprador', 'medio_transporte',
-                'numero_guia', 'enlace_seguimiento', 'lat_destino', 'lng_destino',
-            ]));
+                'numero_guia', 'enlace_seguimiento', 'lat_destino', 'lng_destino', 'precio_productor_bs',
+            ]) + [
+                'mostrar_precio' => $request->boolean('mostrar_precio', true),
+                'puerto_embarque' => $puerto['nombre'] ?? null,
+                'lat_puerto' => $puerto['lat'] ?? null,
+                'lng_puerto' => $puerto['lng'] ?? null,
+            ]);
         });
 
-        $transporte = ['camion' => 'Camión', 'barco' => 'Barco', 'avion' => 'Avión'][$request->medio_transporte];
+        $transporte = ['camion' => 'Camión', 'barco' => 'Camión y barco'][$request->medio_transporte];
+        $puertoElegido = $request->medio_transporte === 'barco' ? config('rutas.puertos.' . ($request->input('puerto_embarque') ?: 'arica') . '.nombre') : null;
         Auditoria::registrar($request->user()->id, null, 'autorizar_exportacion',
             "Autorizó la exportación del lote {$cosecha->codigo_trazabilidad} a {$request->ciudad_destino}, {$request->pais_destino}.",
             ['lote' => $cosecha->codigo_trazabilidad, 'valores' => array_values(array_filter([
@@ -706,7 +732,9 @@ class AdministradorController extends Controller
                 ['campo' => 'Ciudad o puerto', 'valor' => $request->ciudad_destino],
                 ['campo' => 'Comprador', 'valor' => $request->comprador],
                 ['campo' => 'Transporte', 'valor' => $transporte],
-                $request->numero_guia ? ['campo' => 'Número de guía', 'valor' => $request->numero_guia] : null,
+                $puertoElegido ? ['campo' => 'Puerto de embarque', 'valor' => $puertoElegido] : null,
+                $request->numero_guia ? ['campo' => 'Número de contenedor', 'valor' => $request->numero_guia] : null,
+                $request->filled('precio_productor_bs') ? ['campo' => 'Precio al productor', 'valor' => number_format((float) $request->precio_productor_bs, 2, ',', '.') . ' Bs por quintal'] : null,
             ]))]);
 
         return response()->json([
@@ -739,6 +767,7 @@ class AdministradorController extends Controller
                 'parcela.productor',
                 'exportacion',
                 'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id'),
+                'documentos' => fn ($q) => $q->orderBy('id'),
             ])
             ->orderByDesc('id')
             ->get();
@@ -768,6 +797,7 @@ class AdministradorController extends Controller
                 new OA\Property(property: 'lugar', type: 'string', nullable: true, example: 'Puerto de Arica, Chile'),
                 new OA\Property(property: 'lat', type: 'number', nullable: true, description: 'Punto GPS del lote en esta etapa'),
                 new OA\Property(property: 'lng', type: 'number', nullable: true),
+                new OA\Property(property: 'medio', type: 'string', enum: ['camion', 'barco'], nullable: true, description: 'Cómo llegó hasta aquí (si no se indica, se deduce: desde el puerto en adelante es barco)'),
             ]
         )),
         responses: [
@@ -776,11 +806,11 @@ class AdministradorController extends Controller
             new OA\Response(response: 422, description: 'El lote todavía no fue exportado'),
         ]
     )]
-    public function agregarEstadoEnvio(Request $request, int $cosechaId)
+    public function agregarEstadoEnvio(Request $request, int $cosechaId, EstimadorLlegada $estimador)
     {
         $this->verificarAdministrador($request);
 
-        $cosecha = Cosecha::with('inventario')->findOrFail($cosechaId);
+        $cosecha = Cosecha::with(['inventario', 'exportacion', 'parcela'])->findOrFail($cosechaId);
 
         if (! $cosecha->inventario || $cosecha->inventario->estado !== 'exportado') {
             return response()->json(['message' => 'Este lote todavía no fue exportado.'], 422);
@@ -794,6 +824,7 @@ class AdministradorController extends Controller
             'lugar' => 'nullable|string|max:150',
             'lat' => 'nullable|numeric|between:-90,90|required_with:lng',
             'lng' => 'nullable|numeric|between:-180,180|required_with:lat',
+            'medio' => 'nullable|in:camion,barco',
         ]);
 
         if ($validator->fails()) {
@@ -803,6 +834,19 @@ class AdministradorController extends Controller
             ], 422);
         }
 
+        if ($cosecha->envios()->where('estado', 'entregado')->exists()) {
+            return response()->json(['message' => 'Este lote ya fue entregado: no se pueden agregar más estados.'], 422);
+        }
+
+        // Por donde viajo hasta este punto (carretera, mar o el GPS del chofer).
+        // Un envio en camion nunca tiene tramos por mar.
+        $medio = $cosecha->exportacion?->medio_transporte === 'barco'
+            ? ($request->input('medio') ?: $estimador->medioSugerido($cosecha))
+            : 'camion';
+        $tramo = $request->filled('lat')
+            ? $estimador->tramoHasta($cosecha, $medio, (float) $request->lat, (float) $request->lng)
+            : null;
+
         $envio = Envio::create([
             'cosecha_id' => $cosecha->id,
             'estado' => $request->estado,
@@ -811,6 +855,11 @@ class AdministradorController extends Controller
             'lugar' => $request->lugar,
             'lat' => $request->lat,
             'lng' => $request->lng,
+            'medio' => $medio,
+            'ruta' => $tramo['geometria'] ?? null,
+            'distancia_km' => $tramo['km'] ?? null,
+            'duracion_h' => $tramo['horas'] ?? null,
+            'ruta_fuente' => $tramo['fuente'] ?? null,
             'created_at' => now(),
         ]);
 
@@ -823,6 +872,7 @@ class AdministradorController extends Controller
                 ['campo' => 'Fecha', 'valor' => Carbon::parse($request->fecha)->format('d/m/Y')],
                 $request->lugar ? ['campo' => 'Lugar', 'valor' => $request->lugar] : null,
                 $request->filled('lat') ? ['campo' => 'Coordenadas', 'valor' => round((float) $request->lat, 6) . ', ' . round((float) $request->lng, 6)] : null,
+                $tramo ? ['campo' => 'Tramo', 'valor' => ($medio === 'barco' ? 'Por mar' : 'Por carretera') . ': ' . number_format($tramo['km'], 1, ',', '.') . ' km'] : null,
                 $request->nota ? ['campo' => 'Nota', 'valor' => $request->nota] : null,
             ]))]);
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Api\Concerns\ResuelveProductorAutenticado;
 use App\Http\Controllers\Controller;
 use App\Models\Parcela;
+use App\Services\OrigenParcela;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use OpenApi\Attributes as OA;
@@ -54,7 +55,7 @@ class ParcelaController extends Controller
         )),
         responses: [new OA\Response(response: 201, description: 'Parcela creada'), new OA\Response(response: 422, description: 'Datos inválidos')]
     )]
-    public function store(Request $request)
+    public function store(Request $request, OrigenParcela $origen)
     {
         $productor = $this->productorAutenticado($request);
 
@@ -68,6 +69,14 @@ class ParcelaController extends Controller
             'poligono.*.1' => 'numeric|between:-180,180',
             'tipo_suelo' => 'nullable|string|max:100',
             'tamano_terreno' => 'nullable|numeric|min:0',
+            // Origen: se completa solo con la ubicacion; solo se toman estos
+            // valores si la persona los corrigio a mano (origen_manual)
+            'origen_manual' => 'nullable|boolean',
+            'altitud_msnm' => 'nullable|integer|between:0,7000',
+            'comunidad' => 'nullable|string|max:100',
+            'municipio' => 'nullable|string|max:100',
+            'provincia' => 'nullable|string|max:100',
+            'departamento' => 'nullable|string|max:100',
         ]);
 
         if ($validator->fails()) {
@@ -77,9 +86,15 @@ class ParcelaController extends Controller
             ], 422);
         }
 
-        $parcela = $productor->parcelas()->create($validator->validated());
+        $manual = $request->boolean('origen_manual');
+        $parcela = $productor->parcelas()->create($this->datosParaGuardar($validator->validated(), $manual));
 
-        return response()->json($parcela, 201);
+        // Altitud, comunidad, municipio, provincia y departamento, a partir del mapa
+        if (! $manual) {
+            $origen->completar($parcela);
+        }
+
+        return response()->json($parcela->fresh()->loadCount('cosechas'), 201);
     }
 
     /**
@@ -93,7 +108,7 @@ class ParcelaController extends Controller
         parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
         responses: [new OA\Response(response: 200, description: 'Parcela actualizada'), new OA\Response(response: 404, description: 'No encontrada o no es propia')]
     )]
-    public function update(Request $request, int $id)
+    public function update(Request $request, int $id, OrigenParcela $origen)
     {
         $productor = $this->productorAutenticado($request);
         $parcela = $productor->parcelas()->find($id);
@@ -112,6 +127,14 @@ class ParcelaController extends Controller
             'poligono.*.1' => 'numeric|between:-180,180',
             'tipo_suelo' => 'nullable|string|max:100',
             'tamano_terreno' => 'nullable|numeric|min:0',
+            // Origen: se completa solo con la ubicacion; solo se toman estos
+            // valores si la persona los corrigio a mano (origen_manual)
+            'origen_manual' => 'nullable|boolean',
+            'altitud_msnm' => 'nullable|integer|between:0,7000',
+            'comunidad' => 'nullable|string|max:100',
+            'municipio' => 'nullable|string|max:100',
+            'provincia' => 'nullable|string|max:100',
+            'departamento' => 'nullable|string|max:100',
         ]);
 
         if ($validator->fails()) {
@@ -121,9 +144,30 @@ class ParcelaController extends Controller
             ], 422);
         }
 
-        $parcela->update($validator->validated());
+        $manual = $request->boolean('origen_manual');
+        $antes = [$parcela->ubicacion, json_encode($parcela->poligono)];
+        $parcela->update($this->datosParaGuardar($validator->validated(), $manual));
 
-        return response()->json($parcela->fresh());
+        // Si se movio el punto o el borde (o faltaba el origen), se vuelve a calcular
+        $seMovio = $antes !== [$parcela->ubicacion, json_encode($parcela->poligono)];
+        if (! $manual && ($seMovio || $parcela->altitud_msnm === null || $parcela->municipio === null)) {
+            $origen->completar($parcela);
+        }
+
+        return response()->json($parcela->fresh()->loadCount('cosechas'));
+    }
+
+    /** Sin origen_manual, los datos del origen los pone el sistema (no se toman del formulario). */
+    private function datosParaGuardar(array $datos, bool $manual): array
+    {
+        unset($datos['origen_manual']);
+        if (! $manual) {
+            foreach (OrigenParcela::CAMPOS as $campo) {
+                unset($datos[$campo]);
+            }
+        }
+
+        return $datos;
     }
 
     /**

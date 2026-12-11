@@ -34,6 +34,21 @@
           <div class="text-caption text-grey-7 q-mt-xs">
             {{ t.productor }}: {{ lote.parcela?.productor?.nombre_completo }} · {{ lote.parcela?.nombre_parcela }}
           </div>
+          <div v-if="lote.tipo_proceso || lote.kg_pergamino || lote.kg_oro" class="text-caption text-grey-8 q-mt-xs">
+            <template v-if="lote.tipo_proceso">{{ t.proceso }}: <b>{{ nombreProceso(lote.tipo_proceso, idioma) }}</b></template>
+            <template v-if="lote.kg_pergamino">{{ lote.tipo_proceso ? ' · ' : '' }}{{ t.pergamino }}: {{ numero(lote.kg_pergamino) }} kg</template>
+            <template v-if="lote.kg_oro"> · {{ t.oro }}: {{ numero(lote.kg_oro) }} kg ({{ numero(aQuintales(lote.kg_oro)) }} {{ t.quintales }})</template>
+          </div>
+          <div v-if="mejorCata" class="row items-center q-gutter-xs q-mt-sm">
+            <q-badge :color="nivelSca(mejorCata.puntaje_taza, idioma).color" class="q-pa-sm text-body2">
+              <q-icon name="emoji_events" size="16px" class="q-mr-xs" />
+              {{ t.puntajeTaza(numero(mejorCata.puntaje_taza, 2)) }} · {{ nivelSca(mejorCata.puntaje_taza, idioma).nombre }}
+            </q-badge>
+            <span v-if="nivelSca(mejorCata.puntaje_taza).especialidad" class="text-caption text-green-9">{{ t.especialidad }}</span>
+          </div>
+          <div v-if="mejorCata?.notas_cata" class="text-caption text-grey-8 q-mt-xs">
+            <q-icon name="local_cafe" size="14px" /> {{ t.notasCata }}: {{ mejorCata.notas_cata }}
+          </div>
 
           <q-btn
             v-if="numeroWhatsapp"
@@ -62,6 +77,48 @@
             fill
           />
           <div v-else class="text-grey-7 text-caption">{{ t.sinGps }}</div>
+          <div v-if="lote.parcela?.altitud_msnm || lugarParcela(lote.parcela)" class="text-body2 text-brown-9 q-mt-sm">
+            <q-icon name="terrain" color="brown-6" size="18px" />
+            <template v-if="lote.parcela.altitud_msnm"><b>{{ numero(lote.parcela.altitud_msnm, 0) }} {{ t.msnm }}</b></template>
+            <template v-if="lugarParcela(lote.parcela)">{{ lote.parcela.altitud_msnm ? ' · ' : '' }}{{ lugarParcela(lote.parcela) }}</template>
+          </div>
+          <div v-if="lote.parcela?.deforestacion" class="q-mt-sm">
+            <q-chip
+              dense square
+              :icon="lote.parcela.deforestacion === 'sin_deforestacion' ? 'forest' : 'warning'"
+              :color="lote.parcela.deforestacion === 'sin_deforestacion' ? 'green-1' : 'orange-1'"
+              :text-color="lote.parcela.deforestacion === 'sin_deforestacion' ? 'green-10' : 'deep-orange-10'"
+            >
+              {{ t.deforestacion[lote.parcela.deforestacion] }}
+            </q-chip>
+            <div class="text-caption text-grey-7">
+              {{ t.deforestacionNota }}<template v-if="lote.parcela.deforestacion_revisada_el"> ({{ formatearFecha(lote.parcela.deforestacion_revisada_el) }})</template>.
+            </div>
+          </div>
+        </q-card>
+
+        <!-- Certificaciones del productor (organico, comercio justo...) -->
+        <q-card v-if="certificaciones.length" flat bordered class="caja-tema q-pa-md q-mb-md">
+          <div class="text-subtitle2 text-brown-8 q-mb-sm">{{ t.certificaciones }}</div>
+          <q-list dense separator>
+            <q-item v-for="c in certificaciones" :key="c.id" class="q-px-none">
+              <q-item-section avatar><q-icon name="verified" :color="c.vigente ? 'green-7' : 'grey-6'" /></q-item-section>
+              <q-item-section>
+                <q-item-label>{{ nombreCertificacion(c, idioma) }}</q-item-label>
+                <q-item-label caption>
+                  {{ [c.entidad, c.codigo, c.vence_el ? t.vence(formatearFecha(c.vence_el)) : ''].filter(Boolean).join(' · ') }}
+                </q-item-label>
+              </q-item-section>
+              <q-item-section side>
+                <div class="row items-center no-wrap q-gutter-xs">
+                  <q-badge :color="c.vigente ? 'positive' : 'grey-6'" :label="c.vigente ? t.vigente : t.vencida" />
+                  <q-btn v-if="c.tiene_archivo" flat round dense icon="download" color="brown-8" :aria-label="t.descargar" @click="descargarCertificacion(c)">
+                    <q-tooltip>{{ t.descargar }}</q-tooltip>
+                  </q-btn>
+                </div>
+              </q-item-section>
+            </q-item>
+          </q-list>
         </q-card>
 
         <q-card flat bordered class="caja-tema q-pa-md q-mb-md">
@@ -74,7 +131,7 @@
               <q-timeline-entry
                 v-for="e in items"
                 :key="e.id"
-                :title="e.etapa"
+                :title="nombreEtapa(e.etapa, idioma)"
                 :subtitle="formatearFecha(e.fecha)"
               >
                 <div v-if="e.duracion_horas">{{ t.duracion }}: {{ textoDuracion(e.duracion_horas, idioma) }}</div>
@@ -92,9 +149,19 @@
             <div class="row items-center q-gutter-xs text-body2 text-brown-9">
               <q-icon :name="iconoMedio(lote.exportacion.medio_transporte)" size="20px" color="brown-7" />
               <span>{{ t.destino }}: <b>{{ lote.exportacion.ciudad_destino }}, {{ lote.exportacion.pais_destino }}</b></span>
-              <span class="text-grey-7">· {{ t.medios[lote.exportacion.medio_transporte] }}</span>
+              <span class="text-grey-7">· {{ t.medios[lote.exportacion.medio_transporte] || lote.exportacion.medio_transporte }}</span>
+            </div>
+            <div v-if="lote.exportacion.medio_transporte === 'barco' && lote.exportacion.puerto_embarque" class="text-caption text-grey-8">
+              <q-icon name="anchor" size="14px" /> {{ t.puerto(lote.exportacion.puerto_embarque) }}
             </div>
             <div v-if="lote.exportacion.numero_guia" class="text-caption text-grey-7">{{ t.guia }}: {{ lote.exportacion.numero_guia }}</div>
+            <div v-if="lote.exportacion.precio_productor_bs" class="precio q-mt-sm">
+              <q-icon name="handshake" color="green-8" size="20px" />
+              <div>
+                <div class="text-caption text-grey-8">{{ t.precioProductor }}</div>
+                <b>{{ t.precioPorQuintal(numero(lote.exportacion.precio_productor_bs, 2)) }}</b>
+              </div>
+            </div>
             <q-btn
               v-if="lote.exportacion.enlace_seguimiento"
               class="q-mt-sm" unelevated no-caps color="brown-8" icon="open_in_new"
@@ -109,8 +176,9 @@
             :etiqueta-estado="etiquetaEnvio"
             :formatear-fecha="formatearFecha"
             :idioma="idioma"
+            :url-seguimiento="lote.exportacion ? `/trazabilidad/${encodeURIComponent(lote.codigo_trazabilidad)}/seguimiento` : ''"
             :key="idioma"
-            height="300px"
+            height="320px"
             class="q-mb-md"
           />
           <q-timeline v-if="lote.envios?.length" color="brown-7">
@@ -123,9 +191,33 @@
               :color="colorEnvio(e.estado)"
             >
               <div v-if="e.lugar"><q-icon name="place" size="16px" color="brown-6" /> {{ e.lugar }}</div>
+              <div v-if="e.distancia_km" class="text-caption text-grey-7">
+                <q-icon :name="e.medio === 'barco' ? 'directions_boat' : 'local_shipping'" size="14px" />
+                {{ t.tramo(e.medio, numero(e.distancia_km, 0)) }}
+              </div>
               <div v-if="e.nota">{{ e.nota }}</div>
             </q-timeline-entry>
           </q-timeline>
+
+          <!-- Documentos de exportacion (los publicos se pueden descargar) -->
+          <template v-if="lote.documentos?.length">
+            <div class="text-subtitle2 text-brown-8 q-mt-md q-mb-xs">{{ t.documentos }}</div>
+            <q-list dense separator>
+              <q-item v-for="d in lote.documentos" :key="d.id" class="q-px-none">
+                <q-item-section avatar><q-icon name="description" color="brown-7" /></q-item-section>
+                <q-item-section>
+                  <q-item-label>{{ d.nombre || t.tiposDocumento[d.tipo] || d.tipo }}</q-item-label>
+                  <q-item-label caption>
+                    {{ [d.entidad, d.numero ? 'N° ' + d.numero : '', d.fecha_emision ? formatearFecha(d.fecha_emision) : ''].filter(Boolean).join(' · ') }}
+                  </q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <q-btn v-if="d.publico" flat dense no-caps icon="download" color="brown-8" :label="t.descargar" @click="descargarDocumento(d)" />
+                  <span v-else class="text-caption text-grey-6">{{ t.noPublico }}</span>
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </template>
         </q-card>
 
         <q-card flat bordered class="caja-tema q-pa-md q-mb-md">
@@ -136,7 +228,12 @@
           <ListaVerMas v-else :items="lote.controles_calidad || []" :texto-mas="t.verMas" :texto-menos="t.verMenos" v-slot="{ items }">
             <q-list dense>
               <q-item v-for="c in items" :key="c.id">
-                <q-item-section>{{ t.lineaCalidad(c) }}</q-item-section>
+                <q-item-section>
+                  <q-item-label>{{ t.lineaCalidad(c) }}</q-item-label>
+                  <q-item-label v-if="c.puntaje_taza !== null && c.puntaje_taza !== undefined" caption>
+                    {{ t.puntajeTaza(numero(c.puntaje_taza, 2)) }} · {{ nivelSca(c.puntaje_taza, idioma).nombre }}<template v-if="c.notas_cata"> · {{ c.notas_cata }}</template>
+                  </q-item-label>
+                </q-item-section>
               </q-item>
             </q-list>
           </ListaVerMas>
@@ -185,6 +282,8 @@ import ListaVerMas from '@/components/ListaVerMas.vue'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import { aFecha } from '@/utils/fechas'
 import { textoDuracion } from '@/utils/duracion'
+import { aQuintales, nivelSca, nombreProceso, nombreEtapa, nombreCertificacion, lugarParcela } from '@/utils/cafe'
+import { descargarDesdeApi, mensajeDeError } from '@/utils/descargas'
 
 const route = useRoute()
 const $q = useQuasar()
@@ -209,12 +308,35 @@ const TEXTOS = {
     duracion: 'Duración',
     exportacion: 'Exportación y seguimiento del envío',
     destino: 'Destino',
-    medios: { barco: 'Barco', avion: 'Avión', camion: 'Camión' },
+    medios: { barco: 'Camión y barco', avion: 'Avión', camion: 'Camión' },
+    puerto: p => `Sale de Bolivia en camión y se embarca en el ${p}`,
+    precioProductor: 'Precio pagado al productor',
+    precioPorQuintal: p => `${p} Bs por quintal (46 kg)`,
+    tramo: (medio, km) => `${medio === 'barco' ? 'Por mar' : 'Por carretera'} · ${km} km desde el punto anterior`,
+    documentos: 'Documentos de exportación',
+    tiposDocumento: { fitosanitario: 'Certificado fitosanitario', certificado_origen: 'Certificado de origen', declaracion_aduana: 'Declaración de exportación', otro: 'Documento' },
+    noPublico: 'Emitido (no publicado)',
+    descargar: 'Descargar',
+    descargaError: 'No se pudo descargar el archivo.',
+    proceso: 'Proceso',
+    pergamino: 'Pergamino',
+    oro: 'Café oro',
+    quintales: 'quintales',
+    puntajeTaza: p => `Puntaje de taza ${p} (SCA)`,
+    especialidad: 'Café de especialidad',
+    notasCata: 'Notas de cata',
+    msnm: 'm s. n. m.',
+    deforestacion: { sin_deforestacion: 'Revisado: sin deforestación', con_deforestacion: 'Revisado: con deforestación' },
+    deforestacionNota: 'Un verificador revisó el borde de la parcela en el mapa satelital',
+    certificaciones: 'Certificaciones del productor',
+    vence: f => `vence el ${f}`,
+    vigente: 'Vigente',
+    vencida: 'Vencida',
     guia: 'N° de contenedor o guía',
     seguirTransportista: 'Seguir el envío en la página del transportista',
     calidad: 'Calidad',
     sinCalidad: 'Todavía no se registraron controles de calidad para este lote.',
-    lineaCalidad: c => `Humedad ${c.humedad}% · ${c.defectos} defectos · Clasificación: ${c.clasificacion}`,
+    lineaCalidad: c => `Humedad ${c.humedad}% · ${c.defectos} defectos${c.criba ? ' · criba ' + c.criba : ''} · Clasificación: ${c.clasificacion}`,
     certificado: 'Descargar certificado (PDF)',
     reclamo: 'Registrar un reclamo',
     sobreLote: 'Sobre el lote',
@@ -233,7 +355,9 @@ const TEXTOS = {
       fecha: 'Fecha de cosecha', parcela: 'Parcela', productor: 'Productor', estado: 'Estado de verificación',
       etapas: 'Etapas de procesamiento registradas:', sinRegistros: '  Sin registros.', calidad: 'Controles de calidad:',
       lineaCalidad: c => `  - Humedad ${c.humedad}%, ${c.defectos} defectos, clasificación ${c.clasificacion}`,
-      envio: 'Seguimiento de envío:', destino: 'Destino', generado: f => `Generado el ${f} desde CaféTrace Bolivia.`, archivo: 'certificado'
+      envio: 'Seguimiento de envío:', destino: 'Destino', generado: f => `Generado el ${f} desde CaféTrace Bolivia.`, archivo: 'certificado',
+      origen: 'Origen', altitud: 'Altitud', proceso: 'Proceso', taza: 'Puntaje de taza (SCA)', puerto: 'Puerto de embarque',
+      precio: 'Precio pagado al productor', certificaciones: 'Certificaciones del productor:', deforestacion: 'Deforestación'
     },
     locale: 'es-BO'
   },
@@ -254,12 +378,35 @@ const TEXTOS = {
     duracion: 'Duration',
     exportacion: 'Export and shipment tracking',
     destino: 'Destination',
-    medios: { barco: 'Ship', avion: 'Air freight', camion: 'Truck' },
+    medios: { barco: 'Truck and ship', avion: 'Air freight', camion: 'Truck' },
+    puerto: p => `Leaves Bolivia by truck and is shipped from ${p}`,
+    precioProductor: 'Price paid to the producer',
+    precioPorQuintal: p => `Bs ${p} per quintal (46 kg)`,
+    tramo: (medio, km) => `${medio === 'barco' ? 'By sea' : 'By road'} · ${km} km from the previous point`,
+    documentos: 'Export documents',
+    tiposDocumento: { fitosanitario: 'Phytosanitary certificate', certificado_origen: 'Certificate of origin', declaracion_aduana: 'Export declaration', otro: 'Document' },
+    noPublico: 'Issued (not published)',
+    descargar: 'Download',
+    descargaError: 'The file could not be downloaded.',
+    proceso: 'Process',
+    pergamino: 'Parchment',
+    oro: 'Green coffee',
+    quintales: 'quintals',
+    puntajeTaza: p => `Cup score ${p} (SCA)`,
+    especialidad: 'Specialty coffee',
+    notasCata: 'Tasting notes',
+    msnm: 'm above sea level',
+    deforestacion: { sin_deforestacion: 'Checked: no deforestation', con_deforestacion: 'Checked: deforestation found' },
+    deforestacionNota: 'A verifier checked the farm boundary on the satellite map',
+    certificaciones: "Producer's certifications",
+    vence: f => `expires ${f}`,
+    vigente: 'Valid',
+    vencida: 'Expired',
     guia: 'Container or air waybill no.',
     seguirTransportista: "Track the shipment on the carrier's website",
     calidad: 'Quality',
     sinCalidad: 'No quality checks have been recorded for this lot yet.',
-    lineaCalidad: c => `Moisture ${c.humedad}% · ${c.defectos} defects · Grade: ${c.clasificacion}`,
+    lineaCalidad: c => `Moisture ${c.humedad}% · ${c.defectos} defects${c.criba ? ' · screen ' + c.criba : ''} · Grade: ${c.clasificacion}`,
     certificado: 'Download certificate (PDF)',
     reclamo: 'File a claim',
     sobreLote: 'About lot',
@@ -278,7 +425,9 @@ const TEXTOS = {
       fecha: 'Harvest date', parcela: 'Farm plot', productor: 'Producer', estado: 'Verification status',
       etapas: 'Recorded processing stages:', sinRegistros: '  No records.', calidad: 'Quality checks:',
       lineaCalidad: c => `  - Moisture ${c.humedad}%, ${c.defectos} defects, grade ${c.clasificacion}`,
-      envio: 'Shipment tracking:', destino: 'Destination', generado: f => `Generated on ${f} from CaféTrace Bolivia.`, archivo: 'certificate'
+      envio: 'Shipment tracking:', destino: 'Destination', generado: f => `Generated on ${f} from CaféTrace Bolivia.`, archivo: 'certificate',
+      origen: 'Origin', altitud: 'Altitude', proceso: 'Process', taza: 'Cup score (SCA)', puerto: 'Port of shipment',
+      precio: 'Price paid to the producer', certificaciones: "Producer's certifications:", deforestacion: 'Deforestation'
     },
     locale: 'en-US'
   }
@@ -318,6 +467,32 @@ function formatearFecha (fecha) {
   if (!fecha) return ''
   return aFecha(fecha).toLocaleDateString(t.value.locale)
 }
+function numero (n, decimales = 1) {
+  return Number(n || 0).toLocaleString(t.value.locale, { minimumFractionDigits: 0, maximumFractionDigits: decimales })
+}
+
+// La mejor cata del lote (puntaje de taza SCA), para destacarla arriba
+const mejorCata = computed(() => {
+  const catas = (lote.value?.controles_calidad || []).filter(c => c.puntaje_taza !== null && c.puntaje_taza !== undefined)
+  return catas.length ? catas.reduce((a, b) => (Number(b.puntaje_taza) > Number(a.puntaje_taza) ? b : a)) : null
+})
+// Primero las vigentes
+const certificaciones = computed(() => [...(lote.value?.parcela?.productor?.certificaciones || [])].sort((a, b) => Number(b.vigente) - Number(a.vigente)))
+
+async function descargarCertificacion (c) {
+  try {
+    await descargarDesdeApi(`/trazabilidad/${encodeURIComponent(lote.value.codigo_trazabilidad)}/certificaciones/${c.id}`, c.nombre_archivo || 'certificacion')
+  } catch (err) {
+    $q.notify({ type: 'negative', message: await mensajeDeError(err, t.value.descargaError) })
+  }
+}
+async function descargarDocumento (d) {
+  try {
+    await descargarDesdeApi(`/trazabilidad/${encodeURIComponent(lote.value.codigo_trazabilidad)}/documentos/${d.id}`, d.nombre_archivo || 'documento')
+  } catch (err) {
+    $q.notify({ type: 'negative', message: await mensajeDeError(err, t.value.descargaError) })
+  }
+}
 
 async function cargarLote () {
   cargando.value = true
@@ -344,22 +519,43 @@ async function descargarCertificado () {
 
   doc.setFontSize(12)
   let y = 42
-  const linea = (texto) => { doc.text(texto, 20, y); y += 8 }
+  // Lineas largas se parten y, si no entra, sigue en otra hoja
+  const linea = (texto) => {
+    for (const parte of doc.splitTextToSize(texto, 170)) {
+      if (y > 280) { doc.addPage(); y = 20 }
+      doc.text(parte, 20, y)
+      y += 7
+    }
+  }
+  const x = lote.value.exportacion
+  const parcela = lote.value.parcela
 
   linea(`${p.codigo}: ${lote.value.codigo_trazabilidad}`)
   linea(`${p.variedad}: ${lote.value.variedad_cafe}`)
   linea(`${p.cantidad}: ${lote.value.cantidad} kg`)
   linea(`${p.fecha}: ${formatearFecha(lote.value.fecha)}`)
-  linea(`${p.parcela}: ${lote.value.parcela?.nombre_parcela}`)
-  linea(`${p.productor}: ${lote.value.parcela?.productor?.nombre_completo}`)
+  linea(`${p.parcela}: ${parcela?.nombre_parcela}`)
+  if (lugarParcela(parcela)) linea(`${p.origen}: ${lugarParcela(parcela)}, Bolivia`)
+  if (parcela?.altitud_msnm) linea(`${p.altitud}: ${numero(parcela.altitud_msnm, 0)} ${t.value.msnm}`)
+  if (parcela?.deforestacion) linea(`${p.deforestacion}: ${t.value.deforestacion[parcela.deforestacion]}`)
+  linea(`${p.productor}: ${parcela?.productor?.nombre_completo}`)
   linea(`${p.estado}: ${etiquetaVerificacion.value}`)
-  if (lote.value.exportacion) {
-    linea(`${p.destino}: ${lote.value.exportacion.ciudad_destino}, ${lote.value.exportacion.pais_destino}`)
+  if (lote.value.tipo_proceso) linea(`${p.proceso}: ${nombreProceso(lote.value.tipo_proceso, idioma.value)}`)
+  if (mejorCata.value) linea(`${p.taza}: ${numero(mejorCata.value.puntaje_taza, 2)} (${nivelSca(mejorCata.value.puntaje_taza, idioma.value).nombre})`)
+  if (x) {
+    linea(`${p.destino}: ${x.ciudad_destino}, ${x.pais_destino} (${t.value.medios[x.medio_transporte] || x.medio_transporte})`)
+    if (x.medio_transporte === 'barco' && x.puerto_embarque) linea(`${p.puerto}: ${x.puerto_embarque}`)
+    if (x.precio_productor_bs) linea(`${p.precio}: ${t.value.precioPorQuintal(numero(x.precio_productor_bs, 2))}`)
+  }
+  if (certificaciones.value.length) {
+    y += 4
+    linea(p.certificaciones)
+    certificaciones.value.forEach(c => linea(`  - ${nombreCertificacion(c, idioma.value)}${c.entidad ? ' (' + c.entidad + ')' : ''}${c.vence_el ? ', ' + t.value.vence(formatearFecha(c.vence_el)) : ''}`))
   }
   y += 4
   linea(p.etapas)
   if (lote.value.etapas_procesamiento?.length) {
-    lote.value.etapas_procesamiento.forEach(e => linea(`  - ${e.etapa} (${formatearFecha(e.fecha)})`))
+    lote.value.etapas_procesamiento.forEach(e => linea(`  - ${nombreEtapa(e.etapa, idioma.value)} (${formatearFecha(e.fecha)})`))
   } else {
     linea(p.sinRegistros)
   }
@@ -375,9 +571,9 @@ async function descargarCertificado () {
     linea(p.envio)
     lote.value.envios.forEach(e => linea(`  - ${etiquetaEnvio(e.estado)} (${formatearFecha(e.fecha)})${e.lugar ? ' - ' + e.lugar : ''}`))
   }
-  y += 10
+  y += 6
   doc.setFontSize(9)
-  doc.text(p.generado(new Date().toLocaleString(t.value.locale)), 20, y)
+  linea(p.generado(new Date().toLocaleString(t.value.locale)))
 
   doc.save(`${p.archivo}-${lote.value.codigo_trazabilidad}.pdf`)
 }
@@ -456,5 +652,15 @@ onMounted(cargarLote)
   max-width: 640px;
   margin: 0 auto;
   padding: 1.25rem;
+}
+.precio {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid rgba(67, 160, 71, 0.35);
+  border-radius: 12px;
+  background: rgba(232, 245, 233, 0.7);
+  color: #1b5e20;
 }
 </style>

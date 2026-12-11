@@ -40,6 +40,34 @@
       </template>
     </q-table>
 
+    <!-- Certificaciones: el comprador las ve en el QR de cada lote -->
+    <div class="row items-center justify-between q-mb-sm">
+      <div>
+        <div class="text-h6 text-brown-8">Mis certificaciones</div>
+        <div class="text-caption text-grey-7">Orgánico, comercio justo u otras. El comprador las ve en el QR de tus lotes.</div>
+      </div>
+      <q-btn outline color="brown-8" icon="workspace_premium" label="Agregar" no-caps @click="abrirCertificacion" />
+    </div>
+    <div v-if="!produccion.certificaciones.length" class="text-grey-7 q-pa-md text-center caja-tema rounded-borders q-mb-lg">
+      Todavía no registraste ninguna certificación.
+    </div>
+    <q-list v-else bordered separator class="rounded-borders caja-tema q-mb-lg">
+      <q-item v-for="c in produccion.certificaciones" :key="c.id">
+        <q-item-section avatar><q-icon name="verified" :color="c.vigente ? 'green-7' : 'grey-6'" /></q-item-section>
+        <q-item-section>
+          <q-item-label>{{ nombreCertificacion(c) }}</q-item-label>
+          <q-item-label caption>{{ [c.entidad, c.codigo, c.vence_el ? 'vence el ' + formatearFecha(c.vence_el) : 'sin fecha de vencimiento'].filter(Boolean).join(' · ') }}</q-item-label>
+        </q-item-section>
+        <q-item-section side>
+          <div class="row items-center no-wrap q-gutter-xs">
+            <q-badge :color="c.vigente ? 'positive' : 'grey-6'" :label="c.vigente ? 'Vigente' : 'Vencida'" />
+            <q-btn v-if="c.tiene_archivo" flat round dense icon="download" color="brown-8" @click="descargarCertificacion(c)"><q-tooltip>Descargar</q-tooltip></q-btn>
+            <q-btn flat round dense icon="delete" color="negative" @click="eliminarCertificacion(c)"><q-tooltip>Eliminar</q-tooltip></q-btn>
+          </div>
+        </q-item-section>
+      </q-item>
+    </q-list>
+
     <div class="row items-center justify-between q-mb-sm">
       <div class="text-h6 text-brown-8">Mis parcelas</div>
       <q-btn unelevated color="brown-8" icon="add" label="Nueva parcela" @click="abrirNuevaParcela" />
@@ -102,6 +130,21 @@
                   <q-icon name="straighten" size="18px" color="brown-6" />
                   <span>{{ parcela.tamano_terreno }} ha</span>
                 </div>
+                <div v-if="parcela.altitud_msnm" class="dato-fila">
+                  <q-icon name="terrain" size="18px" color="brown-6" />
+                  <span>{{ Number(parcela.altitud_msnm).toLocaleString('es-BO') }} m s. n. m.</span>
+                </div>
+                <div v-if="lugarParcela(parcela)" class="dato-fila">
+                  <q-icon name="map" size="18px" color="brown-6" />
+                  <span>{{ lugarParcela(parcela) }}</span>
+                </div>
+                <div class="dato-fila">
+                  <q-icon name="forest" size="18px" :color="parcela.deforestacion === 'sin_deforestacion' ? 'green-7' : parcela.deforestacion ? 'deep-orange-7' : 'grey-6'" />
+                  <span v-if="parcela.deforestacion === 'sin_deforestacion'" class="text-green-9">Revisada por el verificador: sin deforestación</span>
+                  <span v-else-if="parcela.deforestacion === 'con_deforestacion'" class="text-deep-orange-9">Revisada por el verificador: con deforestación</span>
+                  <span v-else-if="bordeValido(parcela.poligono)" class="text-grey-7">Falta que el verificador revise la deforestación</span>
+                  <span v-else class="text-grey-7">Dibuja el borde de la parcela para que el verificador revise la deforestación (lo piden los compradores de Europa)</span>
+                </div>
               </div>
 
               <div class="q-mt-md row q-gutter-sm">
@@ -162,10 +205,60 @@
           />
 
           <q-input v-model.number="formParcela.tamano_terreno" type="number" step="0.01" label="Tamaño de terreno (ha)" dense outlined />
+
+          <div class="origen-caja">
+            <div class="text-caption text-weight-medium text-brown-9">Origen</div>
+            <div v-if="!formParcela.origen_manual" class="text-caption text-grey-8">
+              <template v-if="parcelaEditando && (parcelaEditando.altitud_msnm || lugarParcela(parcelaEditando))">
+                {{ [parcelaEditando.altitud_msnm ? parcelaEditando.altitud_msnm + ' m s. n. m.' : '', lugarParcela(parcelaEditando)].filter(Boolean).join(' · ') }}.
+                Si cambias la ubicación, se vuelve a calcular.
+              </template>
+              <template v-else>
+                La altitud, la comunidad, el municipio y la provincia se completan solos con la ubicación del mapa.
+              </template>
+            </div>
+            <q-toggle v-model="formParcela.origen_manual" dense color="brown-7" label="Corregir a mano" class="q-mt-xs" />
+            <div v-if="formParcela.origen_manual" class="row q-col-gutter-sm q-mt-xs">
+              <q-input v-model.number="formParcela.altitud_msnm" class="col-12 col-sm-6" type="number" min="0" max="7000" label="Altitud" suffix="m s. n. m." dense outlined />
+              <q-input v-model="formParcela.comunidad" class="col-12 col-sm-6" label="Comunidad" dense outlined />
+              <q-input v-model="formParcela.municipio" class="col-12 col-sm-6" label="Municipio" dense outlined />
+              <q-input v-model="formParcela.provincia" class="col-12 col-sm-6" label="Provincia" dense outlined />
+              <q-input v-model="formParcela.departamento" class="col-12" label="Departamento" dense outlined />
+            </div>
+          </div>
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Cancelar" v-close-popup />
           <q-btn unelevated color="brown-8" label="Guardar" :loading="guardando" @click="guardarParcela" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- Dialogo: nueva certificacion -->
+    <q-dialog v-model="dlgCertificacion">
+      <q-card style="min-width: 320px; max-width: 440px; width: 100%" class="caja-tema">
+        <q-card-section class="text-h6">Agregar certificación</q-card-section>
+        <q-card-section class="q-gutter-sm">
+          <q-select v-model="formCertificacion.tipo" :options="TIPOS_CERTIFICACION" emit-value map-options label="Certificación" dense outlined />
+          <q-input v-if="formCertificacion.tipo === 'otra'" v-model="formCertificacion.nombre" label="Nombre de la certificación" dense outlined />
+          <q-input v-model="formCertificacion.entidad" label="Entidad que la otorgó" hint="Ej. BOLICERT, FLOCERT, Control Union" dense outlined />
+          <q-input v-model="formCertificacion.codigo" label="Código o N° de certificado (opcional)" dense outlined />
+          <q-input v-model="formCertificacion.vence_el" type="date" label="Vence el (opcional)" stack-label dense outlined />
+          <q-file
+            v-model="formCertificacion.archivo"
+            label="Certificado escaneado (opcional)"
+            accept=".pdf,.jpg,.jpeg,.png"
+            :max-file-size="5 * 1024 * 1024"
+            dense outlined
+            @rejected="() => $q.notify({ type: 'negative', message: 'El certificado tiene que ser PDF, JPG o PNG de hasta 5 MB.' })"
+          >
+            <template #prepend><q-icon name="attach_file" /></template>
+          </q-file>
+          <div class="text-caption text-grey-7">Si subes el certificado, el comprador lo puede descargar desde el QR.</div>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Cancelar" v-close-popup />
+          <q-btn unelevated color="brown-8" label="Guardar" :loading="guardando" @click="guardarCertificacion" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -179,6 +272,10 @@ import { useRouter } from 'vue-router'
 import { useProduccionStore } from '@/stores/produccion'
 import ParcelaMapPicker from '@/components/ParcelaMapPicker.vue'
 import ParcelaMapView from '@/components/ParcelaMapView.vue'
+import { bordeValido } from '@/utils/geo'
+import { lugarParcela, nombreCertificacion } from '@/utils/cafe'
+import { aFecha } from '@/utils/fechas'
+import { mensajeDeError } from '@/utils/descargas'
 
 const $q = useQuasar()
 const router = useRouter()
@@ -192,7 +289,7 @@ const parcelasFiltradas = computed(() => {
   const texto = busqueda.value?.trim().toLowerCase()
   if (!texto) return produccion.parcelas
   return produccion.parcelas.filter(p =>
-    [p.nombre_parcela, p.ubicacion, p.tipo_suelo].some(campo => campo?.toLowerCase().includes(texto))
+    [p.nombre_parcela, p.ubicacion, p.tipo_suelo, p.comunidad, p.municipio, p.provincia].some(campo => campo?.toLowerCase().includes(texto))
   )
 })
 
@@ -243,11 +340,12 @@ async function guardarPerfil () {
 // --- Parcelas ---
 const dlgParcela = ref(false)
 const parcelaEditando = ref(null)
-const formParcela = ref({ nombre_parcela: '', ubicacion: '', poligono: null, tipo_suelo: null, tamano_terreno: null })
+const ORIGEN_VACIO = { origen_manual: false, altitud_msnm: null, comunidad: '', municipio: '', provincia: '', departamento: '' }
+const formParcela = ref({ nombre_parcela: '', ubicacion: '', poligono: null, tipo_suelo: null, tamano_terreno: null, ...ORIGEN_VACIO })
 
 function abrirNuevaParcela () {
   parcelaEditando.value = null
-  formParcela.value = { nombre_parcela: '', ubicacion: '', poligono: null, tipo_suelo: null, tamano_terreno: null }
+  formParcela.value = { nombre_parcela: '', ubicacion: '', poligono: null, tipo_suelo: null, tamano_terreno: null, ...ORIGEN_VACIO }
   dlgParcela.value = true
 }
 
@@ -258,7 +356,13 @@ function abrirEditarParcela (parcela) {
     ubicacion: parcela.ubicacion,
     poligono: parcela.poligono || null,
     tipo_suelo: parcela.tipo_suelo,
-    tamano_terreno: parcela.tamano_terreno
+    tamano_terreno: parcela.tamano_terreno,
+    origen_manual: false,
+    altitud_msnm: parcela.altitud_msnm,
+    comunidad: parcela.comunidad || '',
+    municipio: parcela.municipio || '',
+    provincia: parcela.provincia || '',
+    departamento: parcela.departamento || ''
   }
   dlgParcela.value = true
 }
@@ -279,12 +383,18 @@ function usarUbicacionActual () {
 async function guardarParcela () {
   guardando.value = true
   try {
-    if (parcelaEditando.value) {
-      await produccion.editarParcela(parcelaEditando.value.id, formParcela.value)
-    } else {
-      await produccion.crearParcela(formParcela.value)
-    }
+    const datos = { ...formParcela.value }
+    // Sin "Corregir a mano", el origen lo calcula el servidor con la ubicacion
+    if (!datos.origen_manual) {
+      for (const campo of ['altitud_msnm', 'comunidad', 'municipio', 'provincia', 'departamento']) delete datos[campo]
+    } else if (datos.altitud_msnm === '') datos.altitud_msnm = null
+    const guardada = parcelaEditando.value
+      ? await produccion.editarParcela(parcelaEditando.value.id, datos)
+      : await produccion.crearParcela(datos)
     $q.notify({ type: 'positive', message: 'Parcela guardada.' })
+    if (guardada?.ubicacion && !datos.origen_manual && !guardada.altitud_msnm && !guardada.municipio) {
+      $q.notify({ type: 'warning', message: 'No se pudo completar la altitud y el municipio (sin conexión con el mapa). Puedes escribirlos con "Corregir a mano".' })
+    }
     dlgParcela.value = false
   } catch (err) {
     $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo guardar la parcela.' })
@@ -316,12 +426,77 @@ function cabeceraParcela (parcela) {
   return partes.join(' · ')
 }
 
+// --- Certificaciones ---
+const TIPOS_CERTIFICACION = [
+  { value: 'organico', label: 'Orgánico' },
+  { value: 'comercio_justo', label: 'Comercio justo (Fairtrade)' },
+  { value: 'rainforest', label: 'Rainforest Alliance' },
+  { value: 'otra', label: 'Otra' }
+]
+const dlgCertificacion = ref(false)
+const formCertificacion = ref({})
+
+function formatearFecha (fecha) {
+  return fecha ? aFecha(fecha).toLocaleDateString('es-BO') : ''
+}
+
+function abrirCertificacion () {
+  formCertificacion.value = { tipo: 'organico', nombre: '', entidad: '', codigo: '', vence_el: '', archivo: null }
+  dlgCertificacion.value = true
+}
+
+async function guardarCertificacion () {
+  const f = formCertificacion.value
+  if (!f.entidad?.trim()) {
+    $q.notify({ type: 'negative', message: 'Escribe qué entidad otorgó la certificación.' })
+    return
+  }
+  if (f.tipo === 'otra' && !f.nombre?.trim()) {
+    $q.notify({ type: 'negative', message: 'Escribe el nombre de la certificación.' })
+    return
+  }
+  guardando.value = true
+  try {
+    await produccion.crearCertificacion({ ...f, nombre: f.tipo === 'otra' ? f.nombre : null })
+    $q.notify({ type: 'positive', message: 'Certificación guardada.' })
+    dlgCertificacion.value = false
+  } catch (err) {
+    $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo guardar la certificación.' })
+  } finally {
+    guardando.value = false
+  }
+}
+
+async function descargarCertificacion (c) {
+  try {
+    await produccion.descargarCertificacion(c)
+  } catch (err) {
+    $q.notify({ type: 'negative', message: await mensajeDeError(err, 'No se pudo descargar el certificado.') })
+  }
+}
+
+function eliminarCertificacion (c) {
+  $q.dialog({
+    title: 'Eliminar certificación',
+    message: `¿Eliminar "${nombreCertificacion(c)}"? Ya no se va a ver en el QR de tus lotes.`,
+    cancel: true,
+    persistent: true
+  }).onOk(async () => {
+    try {
+      await produccion.eliminarCertificacion(c.id)
+      $q.notify({ type: 'positive', message: 'Certificación eliminada.' })
+    } catch (err) {
+      $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo eliminar.' })
+    }
+  })
+}
+
 function verLotes (parcela) {
   router.push({ path: '/productor/produccion', query: { parcela: parcela.id } })
 }
 
 onMounted(async () => {
-  await Promise.all([produccion.cargarPerfil(), produccion.cargarParcelas()])
+  await Promise.all([produccion.cargarPerfil(), produccion.cargarParcelas(), produccion.cargarCertificaciones().catch(() => {})])
 })
 </script>
 
@@ -347,6 +522,12 @@ onMounted(async () => {
 :deep(.tarjeta-perfil thead th),
 :deep(.tarjeta-perfil tbody td) {
   background: transparent !important;
+}
+
+.origen-caja {
+  padding: 8px 10px;
+  border: 1px dashed rgba(139, 69, 19, 0.35);
+  border-radius: 10px;
 }
 
 .datos-parcela {

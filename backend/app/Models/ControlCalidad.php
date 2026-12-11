@@ -18,6 +18,14 @@ class ControlCalidad extends Model
         'defectos',
         'clasificacion',
         'observaciones',
+        'puntaje_taza',
+        'notas_cata',
+        'criba',
+    ];
+
+    protected $casts = [
+        'puntaje_taza' => 'float',
+        'criba' => 'integer',
     ];
 
     public function cosecha(): BelongsTo

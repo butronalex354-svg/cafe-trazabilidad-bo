@@ -145,6 +145,67 @@ class CosechaController extends Controller
         return response()->json($cosecha->fresh());
     }
 
+    /**
+     * Beneficio del lote: como se proceso (lavado, natural o honey) y cuanto
+     * pesa en cada estado del grano. La cosecha se registra en cereza; despues
+     * del secado queda en pergamino y despues del trillado en oro (verde).
+     */
+    #[OA\Put(
+        path: '/cosechas/{id}/beneficio',
+        summary: 'Tipo de beneficio y peso del lote en pergamino y en oro',
+        tags: ['Producción'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(properties: [
+            new OA\Property(property: 'tipo_proceso', type: 'string', enum: ['lavado', 'natural', 'honey'], nullable: true),
+            new OA\Property(property: 'kg_pergamino', type: 'number', nullable: true, description: 'Peso del café pergamino seco'),
+            new OA\Property(property: 'kg_oro', type: 'number', nullable: true, description: 'Peso del café oro (verde), después del trillado'),
+        ])),
+        responses: [new OA\Response(response: 200, description: 'Lote actualizado'), new OA\Response(response: 422, description: 'Pesos imposibles')]
+    )]
+    public function beneficio(Request $request, int $id)
+    {
+        $productor = $this->productorAutenticado($request);
+        $cosecha = $this->cosechaPropia($productor->id, $id);
+
+        if (! $cosecha) {
+            return response()->json(['message' => 'Cosecha no encontrada.'], 404);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'tipo_proceso' => 'nullable|in:lavado,natural,honey',
+            'kg_pergamino' => 'nullable|numeric|min:0.01',
+            'kg_oro' => 'nullable|numeric|min:0.01',
+        ], [
+            'tipo_proceso.in' => 'El beneficio puede ser lavado, natural o honey.',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->respuestaInvalida($validator);
+        }
+
+        // Cada paso pierde peso: el pergamino pesa menos que la cereza y el oro menos que el pergamino
+        $cereza = (float) $cosecha->cantidad;
+        $pergamino = $request->filled('kg_pergamino') ? (float) $request->kg_pergamino : null;
+        $oro = $request->filled('kg_oro') ? (float) $request->kg_oro : null;
+        if ($pergamino !== null && $pergamino > $cereza) {
+            return response()->json(['message' => "El pergamino no puede pesar más que la cosecha en cereza ({$cereza} kg)."], 422);
+        }
+        if ($oro !== null && $oro > ($pergamino ?? $cereza)) {
+            return response()->json(['message' => $pergamino !== null
+                ? "El café oro no puede pesar más que el pergamino ({$pergamino} kg)."
+                : "El café oro no puede pesar más que la cosecha en cereza ({$cereza} kg)."], 422);
+        }
+
+        $cosecha->update([
+            'tipo_proceso' => $request->input('tipo_proceso'),
+            'kg_pergamino' => $pergamino,
+            'kg_oro' => $oro,
+        ]);
+
+        return response()->json($cosecha->fresh());
+    }
+
     #[OA\Delete(
         path: '/cosechas/{id}',
         summary: 'Elimina una cosecha propia',

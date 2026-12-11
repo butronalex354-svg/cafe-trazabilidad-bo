@@ -10,16 +10,20 @@
         <span class="muestra" :class="tieneBorde ? 'muestra--borde' : 'muestra--aprox'"></span>
         {{ leyenda }}
       </div>
+      <div v-if="perdidaBosque" class="map-view-leyenda">
+        <span class="muestra-bosque muestra-bosque--reciente"></span> Bosque perdido desde 2021
+        <span class="muestra-bosque q-ml-sm"></span> 2001 a 2020
+      </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { onBeforeUnmount, ref, computed } from 'vue'
+import { onBeforeUnmount, ref, computed, watch } from 'vue'
 import L from 'leaflet'
 import MapaCafe from '@/components/mapa/MapaCafe.vue'
 import { bordeValido, areaHectareas, centro, formatoHa } from '@/utils/geo'
-import { areaParcela, areaAproximada, iconoPin, escapar } from '@/utils/capasMapa'
+import { areaParcela, areaAproximada, iconoPin, escapar, capaPerdidaBosque } from '@/utils/capasMapa'
 
 const props = defineProps({
   ubicacion: { type: String, default: '' },
@@ -28,8 +32,20 @@ const props = defineProps({
   fill: { type: Boolean, default: false }, // ocupar todo el ancho de su columna, en vez de un recuadro centrado chico
   poligono: { type: Array, default: null }, // borde dibujado de la parcela: [[lat, lng], ...]
   hectareas: { type: [Number, String], default: null }, // tamaño registrado, para el area aproximada si no hay borde
-  idioma: { type: String, default: 'es' } // la pagina publica del QR puede estar en ingles
+  idioma: { type: String, default: 'es' }, // la pagina publica del QR puede estar en ingles
+  perdidaBosque: { type: Boolean, default: false } // capa de Global Forest Watch (revision de deforestacion)
 })
+
+let capaBosque = null
+function ponerCapaBosque () {
+  if (!map) return
+  if (props.perdidaBosque && !capaBosque) capaBosque = capaPerdidaBosque().addTo(map)
+  else if (!props.perdidaBosque && capaBosque) {
+    capaBosque.remove()
+    capaBosque = null
+  }
+}
+watch(() => props.perdidaBosque, ponerCapaBosque)
 
 const mapEl = ref(null)
 let map = null
@@ -64,6 +80,7 @@ const leyenda = computed(() => {
 
 function alEstarListo (mapa) {
   map = mapa
+  ponerCapaBosque()
 
   L.marker([coords.value.lat, coords.value.lng], { icon: iconoPin, title: props.etiqueta || 'Parcela' })
     .addTo(map)
@@ -173,5 +190,15 @@ onBeforeUnmount(() => {
 }
 .muestra--aprox {
   border-style: dashed;
+}
+.muestra-bosque {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: rgb(255 152 0 / 0.6);
+}
+.muestra-bosque--reciente {
+  background: rgb(229 23 64 / 0.92);
 }
 </style>

@@ -91,7 +91,7 @@
 
         <div class="row items-center justify-between q-mt-sm aparece" style="--i: 3">
           <q-checkbox v-model="recordar" label="Recordarme" dark color="amber" dense class="text-caption text-grey-4" />
-          <div class="text-caption forgot-link cursor-pointer">¿Olvidaste tu contraseña?</div>
+          <button type="button" class="text-caption forgot-link cursor-pointer" @click="abrirOlvide">¿Olvidaste tu contraseña?</button>
         </div>
 
         <div v-if="errorMsg" class="text-negative text-caption">{{ errorMsg }}</div>
@@ -119,6 +119,39 @@
     </div>
     </div>
     </Transition>
+
+    <!-- ¿Olvidaste tu contraseña?: le avisa al Administrador, que te da una temporal -->
+    <q-dialog v-model="dlgOlvide">
+      <q-card class="olvide-card">
+        <q-card-section>
+          <div class="text-h6 olvide-titulo">¿Olvidaste tu contraseña?</div>
+          <div class="text-caption text-grey-4 q-mt-xs">
+            Escribe el correo de tu cuenta. El administrador recibe el aviso y te da una contraseña temporal
+            (por WhatsApp o en persona); al entrar con ella, el sistema te pide crear una nueva.
+          </div>
+        </q-card-section>
+        <q-card-section v-if="!respuestaOlvide">
+          <q-input
+            v-model="emailOlvide"
+            type="email"
+            placeholder="usuario@cafe.bo"
+            dense borderless dark
+            class="gold-input"
+            autofocus
+            @keyup.enter="enviarOlvide"
+          />
+          <div v-if="errorOlvide" class="text-negative text-caption q-mt-sm">{{ errorOlvide }}</div>
+        </q-card-section>
+        <q-card-section v-else class="row no-wrap items-start q-gutter-sm">
+          <q-icon name="mark_email_read" color="amber-4" size="28px" />
+          <div class="text-body2 text-grey-3">{{ respuestaOlvide }}</div>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat no-caps color="grey-4" :label="respuestaOlvide ? 'Cerrar' : 'Cancelar'" v-close-popup />
+          <q-btn v-if="!respuestaOlvide" unelevated no-caps class="sign-in-btn" label="Avisar al administrador" :loading="enviandoOlvide" @click="enviarOlvide" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </div>
 </template>
 
@@ -128,6 +161,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
 import { useAuthStore } from '@/stores/auth'
 import { BACKEND_URL } from '@/utils/backend'
+import { api } from '@/boot/axios'
 import logoCafeAndino from '@/assets/logo-cafe-andino.png'
 import AnimatedCafeBackground from '@/components/AnimatedCafeBackground.vue'
 
@@ -188,6 +222,40 @@ function abrirLogin () {
     mostrarLogin.value = true
     saliendo.value = false
   }, DURACION_SALIDA_MS)
+}
+
+// ---------- ¿Olvidaste tu contraseña? ----------
+const dlgOlvide = ref(false)
+const emailOlvide = ref('')
+const errorOlvide = ref('')
+const respuestaOlvide = ref('')
+const enviandoOlvide = ref(false)
+
+function abrirOlvide () {
+  emailOlvide.value = email.value
+  errorOlvide.value = ''
+  respuestaOlvide.value = ''
+  dlgOlvide.value = true
+}
+
+async function enviarOlvide () {
+  const correo = emailOlvide.value.trim()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
+    errorOlvide.value = 'Escribe un correo válido.'
+    return
+  }
+  enviandoOlvide.value = true
+  errorOlvide.value = ''
+  try {
+    const { data } = await api.post('/password/olvide', { email: correo })
+    respuestaOlvide.value = data.message
+  } catch (err) {
+    errorOlvide.value = err.response?.status === 429
+      ? 'Ya lo pediste hace un momento. Espera un minuto.'
+      : err.response?.data?.message || 'No se pudo enviar. Revisa tu conexión.'
+  } finally {
+    enviandoOlvide.value = false
+  }
 }
 
 const email = ref('')
@@ -564,7 +632,26 @@ async function onSubmit () {
 }
 
 .forgot-link {
+  padding: 0;
+  border: 0;
+  background: none;
   color: #c9962f;
+  font-family: inherit;
+}
+.olvide-card {
+  width: 100%;
+  max-width: 440px;
+  border: 1px solid rgba(212, 166, 47, 0.35);
+  border-radius: 16px;
+  background: #1f1712;
+  color: #f3e6cf;
+}
+.olvide-titulo {
+  color: #e0b04a;
+}
+.olvide-card .sign-in-btn {
+  height: 40px;
+  padding: 0 16px;
 }
 .forgot-link:hover {
   text-decoration: underline;

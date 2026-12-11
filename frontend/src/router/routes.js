@@ -26,6 +26,12 @@ const routes = [
     component: () => import('@/pages/TrazabilidadPublicaPage.vue')
   },
   {
+    // Pantalla del chofer (sin login): con el enlace que le manda el
+    // Administrador, su celular comparte el GPS durante el viaje.
+    path: '/chofer/:token',
+    component: () => import('@/pages/ChoferPage.vue')
+  },
+  {
     path: '/productor',
     component: () => import('@/layouts/MainLayout.vue'),
     meta: { requiresAuth: true, rol: 'productor' },

@@ -23,6 +23,7 @@
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
+        <env name="SERVICIOS_EXTERNOS" value="false"/>
         <!-- Se usa MySQL real (no sqlite) porque varias migraciones tienen
              SQL especifico de MySQL (ALTER ... MODIFY ENUM) y la BD mezcla
              tablas creadas fuera de Laravel (int(11) con signo) con tablas

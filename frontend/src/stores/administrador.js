@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
+import { aFormData, descargarDesdeApi } from '@/utils/descargas'
 
 // Panel del Administrador: aprobacion de cuentas (RF25) y reportes
 // generales de supervision del sistema.
@@ -135,11 +136,50 @@ export const useAdministradorStore = defineStore('administrador', {
       }
     },
 
+    // payload: { estado, fecha, nota?, lugar?, lat?, lng?, medio? (camion|barco) }
     async agregarEstadoEnvio (cosechaId, payload) {
       const { data } = await api.post(`/administrador/lotes/${cosechaId}/envio`, payload)
       const lote = this.lotesExportados.find(c => c.id === cosechaId)
       if (lote) lote.envios.push(data.envio)
       return data
+    },
+
+    // ---------- Enlace para que el chofer comparta su GPS ----------
+    async verEnlaceChofer (cosechaId) {
+      const { data } = await api.get(`/administrador/lotes/${cosechaId}/enlace-chofer`)
+      return data.token
+    },
+
+    async crearEnlaceChofer (cosechaId) {
+      const { data } = await api.post(`/administrador/lotes/${cosechaId}/enlace-chofer`)
+      const lote = this.lotesExportados.find(c => c.id === cosechaId)
+      if (lote?.exportacion) lote.exportacion.enlace_chofer_activo = true
+      return data.token
+    },
+
+    async quitarEnlaceChofer (cosechaId) {
+      await api.delete(`/administrador/lotes/${cosechaId}/enlace-chofer`)
+      const lote = this.lotesExportados.find(c => c.id === cosechaId)
+      if (lote?.exportacion) lote.exportacion.enlace_chofer_activo = false
+    },
+
+    // ---------- Documentos de exportacion (SENASAG, SENAVEX, Aduana) ----------
+    // datos: { tipo, nombre?, entidad?, numero?, fecha_emision?, publico, archivo: File }
+    async subirDocumento (cosechaId, datos) {
+      const { data } = await api.post(`/administrador/lotes/${cosechaId}/documentos`, aFormData(datos))
+      const lote = this.lotesExportados.find(c => c.id === cosechaId)
+      if (lote) lote.documentos = [...(lote.documentos || []), data]
+      return data
+    },
+
+    async eliminarDocumento (cosechaId, documentoId) {
+      await api.delete(`/administrador/documentos/${documentoId}`)
+      const lote = this.lotesExportados.find(c => c.id === cosechaId)
+      if (lote) lote.documentos = (lote.documentos || []).filter(d => d.id !== documentoId)
+    },
+
+    async descargarDocumento (documento) {
+      await descargarDesdeApi(`/administrador/documentos/${documento.id}/archivo`, documento.nombre_archivo || 'documento')
     },
 
     async cargarReclamos (estado = null) {

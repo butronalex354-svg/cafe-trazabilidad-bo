@@ -22,7 +22,7 @@ class EtapaProcesamiento extends Model
 
     // Orden natural del proceso, para armar la linea de tiempo (RF12) aunque
     // las etapas no se hayan registrado en ese orden.
-    public const ORDEN_ETAPAS = ['despulpado', 'fermentacion', 'lavado', 'secado', 'tostado', 'envasado', 'embalaje'];
+    public const ORDEN_ETAPAS = ['despulpado', 'fermentacion', 'lavado', 'secado', 'trillado', 'tostado', 'envasado', 'embalaje'];
 
     public function cosecha(): BelongsTo
     {

@@ -307,6 +307,7 @@ const ACCIONES = {
   desactivar_usuario: ['Cuenta desactivada', 'block', 'grey-7'],
   reactivar_usuario: ['Cuenta reactivada', 'check', 'positive'],
   restablecer_password: ['Contraseña temporal asignada', 'key', 'brown-8'],
+  pedir_password: ['Pidió una contraseña nueva', 'lock_reset', 'amber-8'],
   recuperar_admin: ['Administrador recuperado desde el servidor', 'admin_panel_settings', 'deep-orange-8'],
   crear_password_propia: ['Creó su propia contraseña', 'lock', 'positive'],
   eliminar_usuario: ['Cuenta eliminada', 'delete_forever', 'negative'],
@@ -315,6 +316,10 @@ const ACCIONES = {
   autorizar_exportacion: ['Exportación autorizada', 'flight_takeoff', 'teal-7'],
   agregar_estado_envio: ['Envío actualizado', 'local_shipping', 'blue-7'],
   atender_reclamo: ['Reclamo atendido', 'support_agent', 'positive'],
+  enlace_chofer: ['Enlace del chofer creado', 'share_location', 'blue-7'],
+  quitar_enlace_chofer: ['Enlace del chofer desactivado', 'location_disabled', 'grey-7'],
+  subir_documento: ['Documento de exportación subido', 'upload_file', 'teal-7'],
+  eliminar_documento: ['Documento de exportación eliminado', 'delete', 'negative'],
   descargar_respaldo: ['Copia de seguridad descargada', 'backup', 'indigo-6']
 }
 

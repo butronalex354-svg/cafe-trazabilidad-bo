@@ -1,0 +1,303 @@
+<?php
+
+namespace App\Services\Rutas;
+
+use App\Models\Cosecha;
+use App\Models\Envio;
+use App\Models\Parcela;
+use Illuminate\Support\Carbon;
+
+/**
+ * Donde esta el lote ahora y cuanto le falta para llegar, como el "llegas
+ * en 3 h" de Google Maps, pero para un envio de cafe:
+ * - el punto actual es lo ultimo que se sabe: el GPS del chofer o la
+ *   ultima etapa cargada (lo que sea mas nuevo);
+ * - lo que falta se calcula por carretera y, si va en barco, por mar;
+ * - al tiempo de manejo se le suman los descansos del chofer (no maneja
+ *   24 horas seguidas) y las esperas en la frontera, el puerto y la aduana.
+ */
+class EstimadorLlegada
+{
+    /** Mas lejos que esto de la costa, el destino esta "tierra adentro". */
+    private const KM_COSTA = 50;
+
+    public function __construct(private CalculadorRutas $rutas)
+    {
+    }
+
+    /** Lo ultimo que se sabe de donde esta el lote. */
+    public function posicionActual(Cosecha $cosecha): ?array
+    {
+        $candidatos = [];
+
+        $etapa = $this->etapasConPunto($cosecha)->last();
+        if ($etapa) {
+            $candidatos[] = [
+                'lat' => (float) $etapa->lat,
+                'lng' => (float) $etapa->lng,
+                'hora' => $this->horaEtapa($etapa),
+                'tipo' => 'etapa',
+                'lugar' => $etapa->lugar,
+            ];
+        }
+
+        $gps = $cosecha->posiciones()->orderByDesc('registrado_en')->orderByDesc('id')->first();
+        if ($gps) {
+            $candidatos[] = [
+                'lat' => (float) $gps->lat,
+                'lng' => (float) $gps->lng,
+                'hora' => $gps->registrado_en->copy(),
+                'tipo' => 'gps',
+                'precision_m' => $gps->precision_m,
+            ];
+        }
+
+        if (! $candidatos) {
+            $origen = self::puntoParcela($cosecha->parcela);
+
+            return $origen ? ['lat' => $origen[0], 'lng' => $origen[1], 'hora' => null, 'tipo' => 'origen'] : null;
+        }
+
+        usort($candidatos, fn ($a, $b) => $b['hora'] <=> $a['hora']);
+
+        return $candidatos[0];
+    }
+
+    /**
+     * Lo que falta hasta el destino y la hora estimada de llegada.
+     * null si el lote no tiene destino con punto en el mapa.
+     */
+    public function estimar(Cosecha $cosecha): ?array
+    {
+        $x = $cosecha->exportacion;
+        if (! $x || $x->lat_destino === null) {
+            return null;
+        }
+
+        $envios = $cosecha->envios->sortBy([['fecha', 'asc'], ['id', 'asc']])->values();
+        if ($envios->last()?->estado === 'entregado') {
+            return ['entregado' => true];
+        }
+        // Avion (lotes viejos): no se calcula, depende de la aerolinea
+        if ($x->medio_transporte === 'avion') {
+            return null;
+        }
+
+        $posicion = $this->posicionActual($cosecha);
+        if (! $posicion) {
+            return null;
+        }
+
+        $desde = [$posicion['lat'], $posicion['lng']];
+        $destino = [(float) $x->lat_destino, (float) $x->lng_destino];
+        $pasoAduana = $envios->contains('estado', 'en_aduana');
+        $tramos = [];
+        $esperas = [];
+
+        if ($x->medio_transporte === 'barco') {
+            $puerto = self::puerto($x);
+            $etapas = $this->etapasConPunto($cosecha);
+            $ultimaEtapa = $etapas->last();
+            // Alguna etapa llego por mar: el lote ya salio de Sudamerica
+            $yaNavego = $etapas->contains('medio', 'barco');
+            $enMar = $ultimaEtapa && $ultimaEtapa->medio === 'barco' && $posicion['tipo'] === 'etapa';
+            $enPuerto = Geo::km($desde[0], $desde[1], $puerto[0], $puerto[1]) <= 30;
+            // Destino tierra adentro (Madrid, Zurich...): el barco llega a la
+            // costa mas cercana y de ahi sigue en camion, no en linea recta
+            $llegada = RedMaritima::puntoEnMar($destino[0], $destino[1]);
+            $tierraAdentro = Geo::km($llegada[0], $llegada[1], $destino[0], $destino[1]) > self::KM_COSTA;
+
+            if ($yaNavego && ! $enMar) {
+                // Ya desembarco y va por tierra hasta el destino
+                $tramos[] = ['medio' => 'camion'] + $this->rutas->porCarretera($desde, $destino);
+            } else {
+                if (! $yaNavego && ! $enPuerto) {
+                    $tramos[] = ['medio' => 'camion'] + $this->rutas->porCarretera($desde, $puerto);
+                    if (! $pasoAduana) {
+                        $esperas[] = ['motivo' => 'frontera', 'horas' => (float) config('rutas.espera_frontera_h')];
+                    }
+                }
+                if (! $yaNavego) {
+                    $esperas[] = ['motivo' => 'puerto', 'horas' => (float) config('rutas.espera_puerto_h')];
+                }
+                $yaDesembarco = $enMar && $tierraAdentro && Geo::km($desde[0], $desde[1], $llegada[0], $llegada[1]) <= self::KM_COSTA;
+                if (! $yaDesembarco) {
+                    $tramos[] = ['medio' => 'barco'] + $this->rutas->porMar($enMar ? $desde : $puerto, $tierraAdentro ? $llegada : $destino);
+                }
+                if ($tierraAdentro) {
+                    $tramos[] = ['medio' => 'camion'] + $this->rutas->porCarretera($yaDesembarco ? $desde : $llegada, $destino);
+                }
+                // Si ya esta en la aduana del pais de destino, esa espera ya empezo
+                $enAduanaDestino = $enMar && $envios->last()?->estado === 'en_aduana';
+                if (! $enAduanaDestino) {
+                    $esperas[] = ['motivo' => 'aduana_destino', 'horas' => (float) config('rutas.espera_aduana_destino_h')];
+                }
+            }
+        } else {
+            $tramos[] = ['medio' => 'camion'] + $this->rutas->porCarretera($desde, $destino);
+            if (! $pasoAduana && mb_strtolower($x->pais_destino) !== 'bolivia') {
+                $esperas[] = ['motivo' => 'frontera', 'horas' => (float) config('rutas.espera_frontera_h')];
+            }
+        }
+
+        $manejo = array_sum(array_map(fn ($t) => $t['medio'] === 'camion' ? $t['horas'] : 0, $tramos));
+        $navegacion = array_sum(array_map(fn ($t) => $t['medio'] === 'barco' ? $t['horas'] : 0, $tramos));
+        $porDia = max(1, (float) config('rutas.horas_manejo_por_dia'));
+        $descansos = $manejo > 0 ? floor(max(0, $manejo - 0.01) / $porDia) * (float) config('rutas.horas_descanso') : 0;
+        $horasEspera = array_sum(array_column($esperas, 'horas'));
+        $total = $manejo + $descansos + $navegacion + $horasEspera;
+
+        // Se cuenta desde ahora, o desde la fecha de la ultima etapa si es posterior
+        $zona = config('app.zona_local');
+        $base = now($zona);
+        if ($posicion['hora'] && $posicion['hora']->greaterThan($base)) {
+            $base = $posicion['hora']->copy()->setTimezone($zona);
+        }
+
+        return [
+            'entregado' => false,
+            'desde' => [
+                'lat' => $posicion['lat'],
+                'lng' => $posicion['lng'],
+                'tipo' => $posicion['tipo'],
+                'lugar' => $posicion['lugar'] ?? null,
+                'hora' => $posicion['hora']?->copy()->setTimezone($zona)->toIso8601String(),
+                'precision_m' => $posicion['precision_m'] ?? null,
+            ],
+            'tramos' => $tramos,
+            'km_restantes' => round(array_sum(array_column($tramos, 'km'))),
+            'horas' => [
+                'manejo' => round($manejo, 1),
+                'descansos' => round($descansos, 1),
+                'navegacion' => round($navegacion, 1),
+                'esperas' => round($horasEspera, 1),
+                'total' => round($total, 1),
+            ],
+            'esperas' => $esperas,
+            'llegada_estimada' => $base->copy()->addMinutes((int) round($total * 60))->toIso8601String(),
+            'aproximada' => collect($tramos)->contains('fuente', 'aproximada'),
+        ];
+    }
+
+    /**
+     * Por donde viajo el lote para llegar a una etapa nueva, desde el punto
+     * anterior: si el chofer compartio su GPS en ese tramo, es el camino
+     * exacto; si no, el camino por carretera o por mar.
+     */
+    public function tramoHasta(Cosecha $cosecha, string $medio, float $lat, float $lng): ?array
+    {
+        $anterior = $this->etapasConPunto($cosecha)->last();
+        $desde = $anterior ? [(float) $anterior->lat, (float) $anterior->lng] : self::puntoParcela($cosecha->parcela);
+        if (! $desde) {
+            return null;
+        }
+
+        if ($medio === 'camion') {
+            $gps = $cosecha->posiciones()
+                ->when($anterior, fn ($q) => $q->where('registrado_en', '>', $this->horaEtapa($anterior)->copy()->setTimezone(config('app.timezone'))))
+                ->orderBy('registrado_en')
+                ->get();
+            if ($gps->count() >= 2) {
+                $puntos = array_merge([$desde], $gps->map(fn ($p) => [$p->lat, $p->lng])->all(), [[$lat, $lng]]);
+
+                return [
+                    'geometria' => Geo::simplificar($puntos),
+                    'km' => round(Geo::largo($puntos), 1),
+                    'horas' => round($gps->first()->registrado_en->diffInMinutes($gps->last()->registrado_en) / 60, 1),
+                    'fuente' => 'gps',
+                ];
+            }
+        }
+
+        return $this->rutas->tramo($medio, $desde, [$lat, $lng]);
+    }
+
+    /**
+     * Medio del tramo que llega a una etapa nueva: en un envio por barco,
+     * desde el puerto en adelante se viaja por mar.
+     */
+    public function medioSugerido(Cosecha $cosecha): string
+    {
+        $x = $cosecha->exportacion;
+        if (! $x || $x->medio_transporte !== 'barco') {
+            return 'camion';
+        }
+        $ultima = $this->etapasConPunto($cosecha)->last();
+        if (! $ultima) {
+            return 'camion';
+        }
+        if ($ultima->medio === 'barco') {
+            // Ya desembarco en la costa y el destino esta tierra adentro: sigue en camion
+            if ($x->lat_destino !== null) {
+                $llegada = RedMaritima::puntoEnMar((float) $x->lat_destino, (float) $x->lng_destino);
+                $tierraAdentro = Geo::km($llegada[0], $llegada[1], (float) $x->lat_destino, (float) $x->lng_destino) > self::KM_COSTA;
+                if ($tierraAdentro && Geo::km((float) $ultima->lat, (float) $ultima->lng, $llegada[0], $llegada[1]) <= self::KM_COSTA) {
+                    return 'camion';
+                }
+            }
+
+            return 'barco';
+        }
+        $puerto = self::puerto($x);
+
+        return Geo::km((float) $ultima->lat, (float) $ultima->lng, $puerto[0], $puerto[1]) <= 30 ? 'barco' : 'camion';
+    }
+
+    /** Puerto de embarque de un envio por barco (Arica si no se eligio). */
+    public static function puerto($exportacion): array
+    {
+        if ($exportacion->lat_puerto !== null) {
+            return [(float) $exportacion->lat_puerto, (float) $exportacion->lng_puerto];
+        }
+        $arica = config('rutas.puertos.arica');
+
+        return [$arica['lat'], $arica['lng']];
+    }
+
+    public static function puntoParcela(?Parcela $parcela): ?array
+    {
+        if (! $parcela) {
+            return null;
+        }
+        if ($parcela->ubicacion) {
+            $partes = array_map('trim', explode(',', $parcela->ubicacion));
+            if (count($partes) === 2 && is_numeric($partes[0]) && is_numeric($partes[1])) {
+                return [(float) $partes[0], (float) $partes[1]];
+            }
+        }
+        $borde = $parcela->poligono;
+        if (is_array($borde) && count($borde) >= 3) {
+            $lat = array_sum(array_column($borde, 0)) / count($borde);
+            $lng = array_sum(array_column($borde, 1)) / count($borde);
+
+            return [$lat, $lng];
+        }
+
+        return null;
+    }
+
+    private function etapasConPunto(Cosecha $cosecha)
+    {
+        return $cosecha->envios()
+            ->whereNotNull('lat')
+            ->orderBy('fecha')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * La etapa solo guarda el dia: se toma la hora en que se cargo si fue
+     * ese mismo dia, y si no, el mediodia.
+     */
+    private function horaEtapa(Envio $etapa): Carbon
+    {
+        $zona = config('app.zona_local');
+        $dia = Carbon::parse($etapa->fecha->format('Y-m-d'), $zona);
+        $cargada = $etapa->created_at?->copy()->setTimezone($zona);
+        if ($cargada && $cargada->isSameDay($dia)) {
+            return $cargada;
+        }
+
+        return $dia->setTime(12, 0);
+    }
+}

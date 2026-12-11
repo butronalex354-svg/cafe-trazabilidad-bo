@@ -26,11 +26,21 @@ class Parcela extends Model
         'humedad_suelo',
         'fertilidad',
         'verificador_id',
+        'altitud_msnm',
+        'comunidad',
+        'municipio',
+        'provincia',
+        'departamento',
+        'deforestacion',
+        'deforestacion_revisada_el',
+        'deforestacion_revisada_por',
     ];
 
     protected $casts = [
         // Borde dibujado en el mapa: [[lat, lng], [lat, lng], ...]
         'poligono' => 'array',
+        'altitud_msnm' => 'integer',
+        'deforestacion_revisada_el' => 'date:Y-m-d',
     ];
 
     public function productor(): BelongsTo

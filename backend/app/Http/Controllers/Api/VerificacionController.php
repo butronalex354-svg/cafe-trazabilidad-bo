@@ -329,6 +329,51 @@ class VerificacionController extends Controller
         return response()->json(['message' => 'Parámetros de suelo registrados.', 'parcela' => $parcela->fresh()]);
     }
 
+    /**
+     * Norma europea contra la deforestacion: el Verificador mira la parcela
+     * en la foto satelital (con la capa de perdida de bosque) y deja
+     * constancia de si hubo deforestacion despues del 31/12/2020.
+     */
+    #[OA\Put(
+        path: '/verificador/parcelas/{id}/deforestacion',
+        summary: 'Registra la revisión de deforestación de una parcela (después del 31/12/2020)',
+        tags: ['Verificación'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
+            required: ['resultado'],
+            properties: [new OA\Property(property: 'resultado', type: 'string', enum: ['sin_deforestacion', 'con_deforestacion'])]
+        )),
+        responses: [new OA\Response(response: 200, description: 'Revisión guardada'), new OA\Response(response: 422, description: 'Falta el resultado o la parcela no tiene borde dibujado')]
+    )]
+    public function revisarDeforestacion(Request $request, int $parcelaId)
+    {
+        $this->verificarVerificador($request);
+
+        $parcela = Parcela::findOrFail($parcelaId);
+
+        $validator = Validator::make($request->all(), [
+            'resultado' => 'required|in:sin_deforestacion,con_deforestacion',
+        ], ['resultado.required' => 'Elige el resultado de la revisión.']);
+
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
+
+        // La norma pide el borde exacto de la parcela, no solo un punto
+        if (! is_array($parcela->poligono) || count($parcela->poligono) < 3) {
+            return response()->json(['message' => 'Para revisar la deforestación, la parcela necesita su borde dibujado en el mapa. Pídeselo al productor.'], 422);
+        }
+
+        $parcela->update([
+            'deforestacion' => $request->resultado,
+            'deforestacion_revisada_el' => now(config('app.zona_local'))->toDateString(),
+            'deforestacion_revisada_por' => $request->user()->id,
+        ]);
+
+        return response()->json(['message' => 'Revisión de deforestación guardada.', 'parcela' => $parcela->fresh()]);
+    }
+
     private function cosechaPropia(int $productorId, int $cosechaId): ?Cosecha
     {
         return Cosecha::whereHas('parcela', function ($q) use ($productorId) {

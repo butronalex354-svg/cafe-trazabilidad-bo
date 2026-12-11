@@ -96,7 +96,11 @@
               {{ cosecha.parcela?.nombre_parcela }}
             </q-item-label>
             <q-item-label caption>
-              {{ cosecha.variedad_cafe }} — {{ cosecha.cantidad }} kg · {{ formatearFecha(cosecha.fecha) }}
+              {{ cosecha.variedad_cafe }} — {{ cosecha.cantidad }} kg ({{ formatoNumero(aQuintales(cosecha.cantidad)) }} qq) · {{ formatearFecha(cosecha.fecha) }}
+            </q-item-label>
+            <q-item-label v-if="cosecha.tipo_proceso || cosecha.kg_oro" caption class="text-brown-8">
+              <template v-if="cosecha.tipo_proceso">Proceso {{ nombreProceso(cosecha.tipo_proceso).toLowerCase() }}</template>
+              <template v-if="cosecha.kg_oro">{{ cosecha.tipo_proceso ? ' · ' : '' }}{{ cosecha.kg_oro }} kg de café oro ({{ formatoNumero(aQuintales(cosecha.kg_oro)) }} qq)</template>
             </q-item-label>
             <q-item-label caption>
               <q-badge color="brown-6">{{ cosecha.codigo_trazabilidad }}</q-badge>
@@ -221,6 +225,7 @@ import { useRoute } from 'vue-router'
 import { useProduccionStore } from '@/stores/produccion'
 import { api } from '@/boot/axios'
 import { aFecha, diasPermitidos, mesActual } from '@/utils/fechas'
+import { aQuintales, formatoNumero, nombreProceso } from '@/utils/cafe'
 
 const $q = useQuasar()
 const route = useRoute()

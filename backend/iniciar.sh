@@ -6,6 +6,10 @@ php artisan config:cache
 php artisan migrate --force
 # Crea el primer administrador si ADMIN_EMAIL y ADMIN_PASSWORD estan definidos
 php artisan db:seed --force
+# Completa lo que falte de los datos viejos: origen de las parcelas (altitud,
+# municipio) y el camino real de las etapas de envio ya cargadas.
+php artisan parcelas:completar-origen || echo "AVISO: no se pudo completar el origen de las parcelas"
+php artisan envios:calcular-rutas || echo "AVISO: no se pudieron calcular las rutas de los envios"
 # Las fotos subidas viven en storage/app/public (en Railway, un Volume montado ahi)
 php artisan storage:link --force >/dev/null 2>&1 || true
 php artisan l5-swagger:generate >/dev/null 2>&1 || echo "AVISO: no se genero la documentacion Swagger"
@@ -13,5 +17,6 @@ php artisan l5-swagger:generate >/dev/null 2>&1 || echo "AVISO: no se genero la 
 # El servidor debe arrancar DENTRO de public/ (server.php usa la carpeta actual).
 # Los errores de PHP van al registro (logs), nunca a la pantalla del visitante.
 cd public
-exec php -d display_errors=stderr -S "0.0.0.0:${PORT:-8000}" \
+# Documentos y certificados de hasta 5 MB (PHP trae 2 MB por defecto)
+exec php -d display_errors=stderr -d upload_max_filesize=8M -d post_max_size=10M -S "0.0.0.0:${PORT:-8000}" \
   ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php

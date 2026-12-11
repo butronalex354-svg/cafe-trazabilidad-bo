@@ -7,6 +7,7 @@ use App\Models\Alerta;
 use App\Models\Auditoria;
 use App\Models\Cosecha;
 use App\Models\Reclamo;
+use App\Models\SolicitudPassword;
 use App\Models\User;
 use App\Models\Verificacion;
 use Illuminate\Http\Request;
@@ -21,8 +22,8 @@ use OpenApi\Attributes as OA;
  *  - Productor: alertas sin leer (plagas, stock, suelo; respeta sus
  *    preferencias) y lo que el verificador decidió de sus lotes.
  *  - Verificador: lotes que esperan su revisión.
- *  - Administrador: cuentas por aprobar, reclamos, lotes listos para
- *    exportar y la copia de seguridad atrasada.
+ *  - Administrador: cuentas por aprobar, pedidos de contraseña nueva,
+ *    reclamos, lotes listos para exportar y la copia de seguridad atrasada.
  */
 class NotificacionController extends Controller
 {
@@ -138,6 +139,22 @@ class NotificacionController extends Controller
                 'ruta' => '/administrador',
             ]);
 
+        // "¿Olvidaste tu contraseña?": el administrador le pone una temporal
+        $contrasenas = SolicitudPassword::whereNull('atendida_el')
+            ->with('usuario:id,nombre,email')
+            ->orderByDesc('created_at')
+            ->limit(20)
+            ->get()
+            ->filter(fn (SolicitudPassword $s) => $s->usuario)
+            ->map(fn (SolicitudPassword $s) => [
+                'tipo' => 'password_olvidada',
+                'icono' => 'lock_reset',
+                'titulo' => 'Pidió una contraseña nueva',
+                'texto' => "{$s->usuario->nombre} ({$s->usuario->email}) olvidó su contraseña. Ponle una temporal desde Usuarios.",
+                'fecha' => $this->fecha($s->created_at),
+                'ruta' => '/administrador',
+            ]);
+
         $reclamos = Reclamo::where('estado', 'pendiente')
             ->with('cosecha:id,codigo_trazabilidad')
             ->orderByDesc('created_at')
@@ -183,7 +200,7 @@ class NotificacionController extends Controller
             ]);
         }
 
-        return $cuentas->concat($reclamos)->concat($paraExportar)->concat($copia);
+        return $cuentas->concat($contrasenas)->concat($reclamos)->concat($paraExportar)->concat($copia);
     }
 
     /** Fecha con zona (ISO) para ordenar y mostrar en hora de Bolivia */

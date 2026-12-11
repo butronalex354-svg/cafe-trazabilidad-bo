@@ -34,10 +34,13 @@
     </q-list>
 
     <div class="text-h5 text-brown-9 q-mb-xs q-mt-xl">Seguimiento de envío</div>
-    <div class="text-caption text-grey-7 q-mb-md">Actualizá dónde está cada lote exportado (con el GPS del celular o marcándolo en el mapa) hasta que llegue al comprador</div>
+    <div class="text-caption text-grey-7 q-mb-md">
+      Mira por dónde va cada lote y cuándo llega, como en Google Maps. Puedes mandarle un enlace al chofer para que su celular
+      comparta la ubicación solo, o ir cargando cada estado a mano.
+    </div>
 
     <div v-if="!admin.cargando && admin.lotesExportados.length === 0" class="caja-tema rounded-borders q-pa-xl text-center">
-      <q-icon name="flight_takeoff" size="48px" color="brown-6" class="q-mb-sm" />
+      <q-icon name="local_shipping" size="48px" color="brown-6" class="q-mb-sm" />
       <div class="text-subtitle1 text-brown-9">Todavía no hay lotes exportados</div>
       <div class="text-caption text-grey-7">Acá vas a poder ir cargando el seguimiento una vez que autorices alguna exportación.</div>
     </div>
@@ -56,7 +59,12 @@
             </q-item-label>
           </q-item-section>
           <q-item-section side>
-            <q-badge :color="colorEstado(ultimoEstado(c))" :label="etiquetaEstado(ultimoEstado(c)) || 'Sin envío cargado'" />
+            <div class="row items-center q-gutter-xs no-wrap">
+              <q-badge v-if="c.exportacion?.enlace_chofer_activo && ultimoEstado(c) !== 'entregado'" color="green-7" outline>
+                <q-icon name="my_location" size="12px" class="q-mr-xs" />GPS
+              </q-badge>
+              <q-badge :color="colorEstado(ultimoEstado(c))" :label="etiquetaEstado(ultimoEstado(c)) || 'Sin envío cargado'" />
+            </div>
           </q-item-section>
         </template>
 
@@ -67,11 +75,15 @@
               <div class="destino__fila">
                 <q-icon :name="iconoMedio(c.exportacion.medio_transporte)" size="20px" color="brown-7" />
                 <b>{{ c.exportacion.ciudad_destino }}, {{ c.exportacion.pais_destino }}</b>
-                <span class="text-grey-7">· {{ etiquetaMedio(c.exportacion.medio_transporte) }}</span>
+                <span class="text-grey-7">· {{ textoMedio(c.exportacion) }}</span>
               </div>
               <div class="text-caption text-grey-8">
                 Comprador: {{ c.exportacion.comprador }}
                 <template v-if="c.exportacion.numero_guia"> · N° {{ c.exportacion.numero_guia }}</template>
+              </div>
+              <div v-if="c.exportacion.precio_productor_bs" class="text-caption text-grey-8">
+                Pagado al productor: <b>{{ formatoBs(c.exportacion.precio_productor_bs) }} Bs por quintal</b>
+                <span class="text-grey-6"> · {{ c.exportacion.mostrar_precio ? 'se muestra en el QR' : 'no se muestra en el QR' }}</span>
               </div>
               <q-btn
                 v-if="c.exportacion.enlace_seguimiento"
@@ -83,16 +95,18 @@
             </div>
             <div v-else class="text-caption text-grey-7 q-mb-md">Este lote se exportó antes de que el sistema guardara el destino.</div>
 
-            <!-- Ruta en el mapa -->
+            <!-- Ruta en el mapa y hora estimada de llegada -->
             <MapaRutaEnvio
               :parcela="c.parcela"
               :envios="c.envios"
               :exportacion="c.exportacion"
               :etiqueta-estado="etiquetaEstado"
               :formatear-fecha="formatearFecha"
-              height="320px"
+              :url-seguimiento="`/administrador/lotes/${c.id}/seguimiento`"
+              height="340px"
               class="q-mb-md"
               :key="c.envios.length"
+              @seguimiento="d => (seguimientos[c.id] = d)"
             />
 
             <div v-if="c.envios.length === 0" class="text-caption text-grey-7 q-mb-sm">
@@ -108,6 +122,10 @@
                 :color="colorEstado(e.estado)"
               >
                 <div v-if="e.lugar"><q-icon name="place" size="16px" color="brown-6" /> {{ e.lugar }}</div>
+                <div v-if="e.distancia_km" class="text-caption text-grey-7">
+                  <q-icon :name="e.medio === 'barco' ? 'directions_boat' : 'local_shipping'" size="14px" />
+                  {{ textoTramo(e) }}
+                </div>
                 <div v-if="e.nota">{{ e.nota }}</div>
               </q-timeline-entry>
             </q-timeline>
@@ -116,6 +134,59 @@
               :disable="ultimoEstado(c) === 'entregado'"
               @click="abrirDialogoEnvio(c)"
             />
+
+            <!-- GPS del chofer en vivo -->
+            <div v-if="c.exportacion && ultimoEstado(c) !== 'entregado'" class="seccion q-mt-lg">
+              <div class="seccion__titulo"><q-icon name="my_location" color="green-8" size="20px" /> Ubicación en vivo del chofer</div>
+              <template v-if="c.exportacion.enlace_chofer_activo">
+                <div class="text-caption text-grey-8 q-mb-sm">
+                  El chofer ya tiene su enlace: mientras lo deje abierto en el celular, su ubicación se ve en el mapa (también en el QR) y la hora de llegada se recalcula.
+                  Si se queda sin señal, el celular guarda los puntos y los manda al volver.
+                </div>
+                <div class="row q-gutter-sm">
+                  <q-btn outline no-caps color="brown-8" icon="content_copy" label="Copiar enlace" :loading="ocupadoEnlace === c.id" @click="copiarEnlace(c)" />
+                  <q-btn outline no-caps color="green-8" icon="chat" label="Enviar por WhatsApp" :loading="ocupadoEnlace === c.id" @click="enviarWhatsapp(c)" />
+                  <q-btn flat no-caps color="negative" icon="link_off" label="Desactivar" @click="desactivarEnlace(c)" />
+                </div>
+              </template>
+              <template v-else>
+                <div class="text-caption text-grey-8 q-mb-sm">
+                  Crea un enlace y mándaselo al chofer por WhatsApp. Lo abre en su celular (no necesita cuenta) y toca
+                  "Empezar a compartir mi ubicación".
+                </div>
+                <q-btn unelevated no-caps color="green-8" icon="add_link" label="Crear enlace para el chofer" :loading="ocupadoEnlace === c.id" @click="crearEnlace(c)" />
+              </template>
+            </div>
+
+            <!-- Documentos para que el lote salga de Bolivia -->
+            <div class="seccion q-mt-lg">
+              <div class="seccion__titulo"><q-icon name="description" color="brown-7" size="20px" /> Documentos de exportación</div>
+              <div class="text-caption text-grey-8 q-mb-sm">
+                Certificado fitosanitario (SENASAG), certificado de origen (SENAVEX), declaración de exportación (Aduana Nacional) u otro.
+                Los que marques como públicos los puede descargar el comprador desde el QR.
+              </div>
+              <q-list v-if="c.documentos?.length" dense bordered separator class="rounded-borders q-mb-sm bg-white">
+                <q-item v-for="d in c.documentos" :key="d.id">
+                  <q-item-section avatar>
+                    <q-icon :name="/\.pdf$/i.test(d.nombre_archivo || '') ? 'picture_as_pdf' : 'image'" color="brown-7" />
+                  </q-item-section>
+                  <q-item-section>
+                    <q-item-label>{{ nombreDocumento(d) }}</q-item-label>
+                    <q-item-label caption>
+                      {{ [d.entidad, d.numero ? 'N° ' + d.numero : '', d.fecha_emision ? formatearFecha(d.fecha_emision) : ''].filter(Boolean).join(' · ') }}
+                    </q-item-label>
+                  </q-item-section>
+                  <q-item-section side>
+                    <div class="row items-center no-wrap q-gutter-xs">
+                      <q-badge v-if="d.publico" color="green-1" text-color="green-9" label="Lo ve el comprador" />
+                      <q-btn flat round dense icon="download" color="brown-8" @click="descargar(d)"><q-tooltip>Descargar</q-tooltip></q-btn>
+                      <q-btn flat round dense icon="delete" color="negative" @click="eliminarDocumento(c, d)"><q-tooltip>Eliminar</q-tooltip></q-btn>
+                    </div>
+                  </q-item-section>
+                </q-item>
+              </q-list>
+              <q-btn outline no-caps color="brown-8" icon="upload_file" label="Subir documento" @click="abrirDialogoDocumento(c)" />
+            </div>
           </q-card-section>
         </q-card>
       </q-expansion-item>
@@ -123,7 +194,7 @@
 
     <!-- Autorizar: a donde va el lote -->
     <q-dialog v-model="dlgAutorizar">
-      <q-card class="caja-tema" style="width: 100%; max-width: 520px">
+      <q-card class="caja-tema" style="width: 100%; max-width: 540px">
         <q-card-section>
           <div class="text-h6 text-brown-9">Autorizar exportación</div>
           <div class="text-caption text-grey-7">Lote {{ loteAutorizar?.codigo_trazabilidad }} · el lote queda marcado como exportado</div>
@@ -137,29 +208,58 @@
             new-value-mode="add-unique"
             outlined dense bg-color="white"
             @filter="filtrarPaises"
+            @update:model-value="sugerirMedio"
           />
           <q-input v-model="formDestino.ciudad_destino" label="Ciudad o puerto de destino (ej. Hamburgo)" outlined dense bg-color="white" />
           <q-input v-model="formDestino.comprador" label="Comprador (empresa)" hint="No se muestra en la página pública del QR" outlined dense bg-color="white" />
           <div>
-            <div class="text-caption text-grey-8 q-mb-xs">Medio de transporte</div>
+            <div class="text-caption text-grey-8 q-mb-xs">Cómo viaja</div>
             <q-btn-toggle
               v-model="formDestino.medio_transporte"
               spread no-caps unelevated
               toggle-color="brown-7" color="white" text-color="brown-8"
               class="toggle-medio"
               :options="[
-                { label: 'Barco', value: 'barco', icon: 'directions_boat' },
-                { label: 'Avión', value: 'avion', icon: 'flight' },
-                { label: 'Camión', value: 'camion', icon: 'local_shipping' }
+                { label: 'Camión', value: 'camion', icon: 'local_shipping' },
+                { label: 'Camión y barco', value: 'barco', icon: 'directions_boat' }
               ]"
             />
+            <div class="text-caption text-grey-7 q-mt-xs">
+              <template v-if="formDestino.medio_transporte === 'barco'">
+                Bolivia no tiene mar: el lote va en camión hasta el puerto y de ahí en barco hasta el destino.
+              </template>
+              <template v-else>
+                Todo el viaje por carretera (para países vecinos como Perú, Chile, Argentina, Brasil o Paraguay).
+              </template>
+            </div>
           </div>
-          <q-input v-model="formDestino.numero_guia" label="N° de contenedor o guía aérea (opcional)" outlined dense bg-color="white" />
+          <q-select
+            v-if="formDestino.medio_transporte === 'barco'"
+            v-model="formDestino.puerto_embarque"
+            :options="PUERTOS"
+            emit-value map-options
+            label="Puerto de embarque"
+            outlined dense bg-color="white"
+          />
+          <q-input v-model="formDestino.numero_guia" label="N° de contenedor o guía (opcional)" outlined dense bg-color="white" />
           <q-input
             v-model="formDestino.enlace_seguimiento"
-            label="Enlace de seguimiento de la naviera o aerolínea (opcional)"
+            label="Enlace de seguimiento de la naviera o transportista (opcional)"
             hint="Ej. la página de rastreo del contenedor. El comprador la verá en el QR."
             type="url" outlined dense bg-color="white"
+          />
+          <q-input
+            v-model.number="formDestino.precio_productor_bs"
+            type="number" min="0" step="0.01"
+            label="Precio pagado al productor (opcional)"
+            suffix="Bs por quintal (46 kg)"
+            outlined dense bg-color="white"
+          />
+          <q-checkbox
+            v-if="formDestino.precio_productor_bs"
+            v-model="formDestino.mostrar_precio"
+            color="brown-8" dense
+            label="Mostrar el precio en la página pública del QR (comercio justo)"
           />
         </q-card-section>
         <q-card-actions align="right">
@@ -185,6 +285,20 @@
             dense outlined bg-color="white"
           />
           <q-input v-model="formEnvio.fecha" label="Fecha" type="date" dense outlined bg-color="white" />
+          <div v-if="loteSeleccionado?.exportacion?.medio_transporte === 'barco'">
+            <div class="text-caption text-grey-8 q-mb-xs">¿Cómo llegó hasta este punto?</div>
+            <q-btn-toggle
+              v-model="formEnvio.medio"
+              spread no-caps unelevated dense
+              toggle-color="brown-7" color="white" text-color="brown-8"
+              class="toggle-medio"
+              :options="[
+                { label: 'Por carretera', value: 'camion', icon: 'local_shipping' },
+                { label: 'Por mar', value: 'barco', icon: 'directions_boat' }
+              ]"
+            />
+            <div class="text-caption text-grey-7 q-mt-xs">Con esto el sistema dibuja el camino real (por la carretera o por la ruta de los barcos).</div>
+          </div>
           <div class="text-caption text-grey-8">¿Dónde está el lote ahora? Si estás con él, toca "Usar mi ubicación actual"; si no, búscalo o marca el punto en el mapa.</div>
           <MapaCafe
             v-if="dlgEnvio"
@@ -215,26 +329,81 @@
         </q-card-actions>
       </q-card>
     </q-dialog>
+
+    <!-- Subir un documento de exportacion -->
+    <q-dialog v-model="dlgDocumento">
+      <q-card class="caja-tema" style="width: 100%; max-width: 500px">
+        <q-card-section>
+          <div class="text-h6 text-brown-9">Subir documento de exportación</div>
+          <div class="text-caption text-grey-7">Lote {{ loteDocumento?.codigo_trazabilidad }} · PDF, JPG o PNG de hasta 5 MB</div>
+        </q-card-section>
+        <q-card-section class="q-gutter-sm">
+          <q-select
+            v-model="formDocumento.tipo"
+            :options="TIPOS_DOCUMENTO"
+            emit-value map-options
+            label="Documento"
+            outlined dense bg-color="white"
+            @update:model-value="t => (formDocumento.publico = t !== 'declaracion_aduana')"
+          />
+          <q-input v-if="formDocumento.tipo === 'otro'" v-model="formDocumento.nombre" label="Nombre del documento" outlined dense bg-color="white" />
+          <q-input v-model="formDocumento.numero" label="Número (opcional)" outlined dense bg-color="white" />
+          <q-input v-model="formDocumento.fecha_emision" label="Fecha de emisión (opcional)" type="date" :max="hoyISO()" outlined dense bg-color="white" />
+          <q-file
+            v-model="formDocumento.archivo"
+            label="Archivo"
+            accept=".pdf,.jpg,.jpeg,.png"
+            :max-file-size="5 * 1024 * 1024"
+            outlined dense bg-color="white"
+            @rejected="() => $q.notify({ type: 'negative', message: 'El archivo tiene que ser PDF, JPG o PNG de hasta 5 MB.' })"
+          >
+            <template #prepend><q-icon name="attach_file" /></template>
+          </q-file>
+          <q-toggle v-model="formDocumento.publico" color="green-7" label="El comprador lo puede descargar desde el QR" />
+          <div v-if="formDocumento.tipo === 'declaracion_aduana' && formDocumento.publico" class="text-caption text-orange-9">
+            Ojo: la declaración de exportación suele tener precios y datos del comprador.
+          </div>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Cancelar" color="grey-8" no-caps v-close-popup />
+          <q-btn unelevated color="brown-8" icon="upload" label="Subir" no-caps :loading="subiendo" @click="subirDocumento" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { useQuasar } from 'quasar'
+import { ref, reactive, computed, onMounted } from 'vue'
+import { useQuasar, copyToClipboard } from 'quasar'
 import L from 'leaflet'
 import { useAdministradorStore } from '@/stores/administrador'
 import { aFecha, hoyISO } from '@/utils/fechas'
 import { buscarLugares, nombreDelPunto } from '@/utils/nominatim'
 import { iconoPin } from '@/utils/capasMapa'
+import { mensajeDeError } from '@/utils/descargas'
 import MapaCafe from '@/components/mapa/MapaCafe.vue'
 import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
+import { api } from '@/boot/axios'
 
 const $q = useQuasar()
 const admin = useAdministradorStore()
 
+// Lo ultimo que se supo de cada lote (posicion, llegada estimada, medio sugerido)
+const seguimientos = reactive({})
+
 // ---------- Autorizar: a donde va el lote ----------
 // Paises que suelen comprar cafe boliviano de especialidad (se puede escribir otro)
-const PAISES = ['Alemania', 'Estados Unidos', 'Bélgica', 'Países Bajos', 'Francia', 'Reino Unido', 'Italia', 'España', 'Suiza', 'Suecia', 'Noruega', 'Dinamarca', 'Japón', 'Corea del Sur', 'China', 'Taiwán', 'Australia', 'Canadá', 'Chile', 'Perú', 'Argentina', 'Brasil']
+const PAISES = ['Alemania', 'Estados Unidos', 'Bélgica', 'Países Bajos', 'Francia', 'Reino Unido', 'Italia', 'España', 'Suiza', 'Suecia', 'Noruega', 'Dinamarca', 'Japón', 'Corea del Sur', 'China', 'Taiwán', 'Australia', 'Canadá', 'Chile', 'Perú', 'Argentina', 'Brasil', 'Paraguay']
+// A los vecinos se llega por carretera; al resto, en camion hasta un puerto y en barco
+const VECINOS = ['chile', 'peru', 'perú', 'argentina', 'brasil', 'paraguay']
+// Bolivia no tiene mar: los puertos por donde sale el cafe (en el backend, config/rutas.php)
+const PUERTOS = [
+  { value: 'arica', label: 'Arica (Chile) · el más usado' },
+  { value: 'iquique', label: 'Iquique (Chile)' },
+  { value: 'ilo', label: 'Ilo (Perú)' },
+  { value: 'matarani', label: 'Matarani (Perú)' }
+]
 const paisesFiltrados = ref(PAISES)
 function filtrarPaises (texto, actualizar) {
   actualizar(() => {
@@ -250,8 +419,15 @@ const formDestino = ref({})
 
 function abrirDialogoAutorizar (c) {
   loteAutorizar.value = c
-  formDestino.value = { pais_destino: '', ciudad_destino: '', comprador: '', medio_transporte: 'barco', numero_guia: '', enlace_seguimiento: '' }
+  formDestino.value = {
+    pais_destino: '', ciudad_destino: '', comprador: '', medio_transporte: 'barco', puerto_embarque: 'arica',
+    numero_guia: '', enlace_seguimiento: '', precio_productor_bs: null, mostrar_precio: true
+  }
   dlgAutorizar.value = true
+}
+
+function sugerirMedio (pais) {
+  formDestino.value.medio_transporte = VECINOS.includes(String(pais || '').trim().toLowerCase()) ? 'camion' : 'barco'
 }
 
 async function autorizar () {
@@ -268,13 +444,20 @@ async function autorizar () {
       const [lugar] = await buscarLugares(`${f.ciudad_destino}, ${f.pais_destino}`, { limite: 1 })
       if (lugar) punto = { lat_destino: lugar.lat, lng_destino: lugar.lng }
     } catch { /* sin conexion al buscador: va sin punto */ }
+    const tienePrecio = f.precio_productor_bs !== null && f.precio_productor_bs !== ''
     await admin.autorizarExportacion(loteAutorizar.value.id, {
       ...f,
+      puerto_embarque: f.medio_transporte === 'barco' ? f.puerto_embarque : null,
       numero_guia: f.numero_guia || null,
       enlace_seguimiento: f.enlace_seguimiento || null,
+      precio_productor_bs: tienePrecio ? f.precio_productor_bs : null,
+      mostrar_precio: tienePrecio ? f.mostrar_precio : true,
       ...punto
     })
     $q.notify({ type: 'positive', message: `Exportación autorizada hacia ${f.ciudad_destino}, ${f.pais_destino}.` })
+    if (!punto.lat_destino) {
+      $q.notify({ type: 'warning', message: 'No se encontró el destino en el mapa: la hora de llegada no se podrá calcular.' })
+    }
     dlgAutorizar.value = false
     admin.cargarLotesExportados()
   } catch (err) {
@@ -289,7 +472,8 @@ const etiquetasEstado = { listo_transporte: 'Listo para transporte', en_transito
 const coloresEstado = { listo_transporte: 'grey-7', en_transito: 'blue-7', en_aduana: 'orange-8', entregado: 'positive' }
 const iconosEstado = { listo_transporte: 'inventory_2', en_transito: 'local_shipping', en_aduana: 'fact_check', entregado: 'check_circle' }
 const opcionesEstado = Object.entries(etiquetasEstado).map(([value, label]) => ({ value, label }))
-const MEDIOS = { barco: ['Barco', 'directions_boat'], avion: ['Avión', 'flight'], camion: ['Camión', 'local_shipping'] }
+// "avion" queda solo para mostrar los envios viejos
+const MEDIOS = { barco: ['Camión y barco', 'directions_boat'], avion: ['Avión', 'flight'], camion: ['Camión', 'local_shipping'] }
 
 function ultimoEstado (c) {
   return c.envios?.length ? c.envios[c.envios.length - 1].estado : null
@@ -303,11 +487,21 @@ function colorEstado (estado) {
 function iconoEstado (estado) {
   return iconosEstado[estado] || 'local_shipping'
 }
-function etiquetaMedio (medio) {
-  return MEDIOS[medio]?.[0] || medio
-}
 function iconoMedio (medio) {
   return MEDIOS[medio]?.[1] || 'local_shipping'
+}
+function textoMedio (x) {
+  if (x.medio_transporte === 'barco') return x.puerto_embarque ? `Camión hasta ${x.puerto_embarque.replace(/^Puerto de /, '')} y barco` : 'Camión y barco'
+  return MEDIOS[x.medio_transporte]?.[0] || x.medio_transporte
+}
+function textoTramo (e) {
+  const km = Number(e.distancia_km).toLocaleString('es-BO')
+  const como = e.medio === 'barco' ? 'Por mar' : 'Por carretera'
+  const fuente = { aproximada: ' (aproximado, en línea recta)', gps: ' (según el GPS del chofer)' }[e.ruta_fuente] || ''
+  return `${como} · ${km} km desde el punto anterior${fuente}`
+}
+function formatoBs (n) {
+  return Number(n).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 function formatearFecha (fecha) {
   if (!fecha) return ''
@@ -317,26 +511,39 @@ function formatearFecha (fecha) {
 const dlgEnvio = ref(false)
 const guardandoEnvio = ref(false)
 const loteSeleccionado = ref(null)
-const formEnvio = ref({ estado: 'listo_transporte', fecha: hoyISO(), nota: '', lugar: '', lat: null, lng: null })
+const formEnvio = ref({ estado: 'listo_transporte', fecha: hoyISO(), nota: '', lugar: '', lat: null, lng: null, medio: 'camion' })
 let mapaEnvio = null
 let pinEnvio = null
 
-// El mapa del dialogo arranca en el ultimo punto conocido del envio (o en la parcela)
+// El mapa del dialogo arranca donde esta el lote ahora (GPS del chofer, ultima etapa o la parcela)
 const centroDialogo = computed(() => {
   const c = loteSeleccionado.value
+  const desde = seguimientos[c?.id]?.estimacion?.desde
+  if (desde?.lat !== undefined && desde?.lat !== null) return [Number(desde.lat), Number(desde.lng)]
   const ultimo = [...(c?.envios || [])].reverse().find(e => e.lat !== null && e.lat !== undefined)
   if (ultimo) return [Number(ultimo.lat), Number(ultimo.lng)]
   const [lat, lng] = (c?.parcela?.ubicacion || '').split(',').map(x => parseFloat(x))
   return Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : [-16.5, -66.5]
 })
 
-function abrirDialogoEnvio (c) {
+async function abrirDialogoEnvio (c) {
   loteSeleccionado.value = c
   const siguiente = { null: 'listo_transporte', listo_transporte: 'en_transito', en_transito: 'en_aduana', en_aduana: 'entregado' }
-  formEnvio.value = { estado: siguiente[ultimoEstado(c)] || 'listo_transporte', fecha: hoyISO(), nota: '', lugar: '', lat: null, lng: null }
+  formEnvio.value = {
+    estado: siguiente[ultimoEstado(c)] || 'listo_transporte', fecha: hoyISO(), nota: '', lugar: '', lat: null, lng: null,
+    medio: seguimientos[c.id]?.medio_sugerido || 'camion'
+  }
   mapaEnvio = null
   pinEnvio = null
   dlgEnvio.value = true
+  // Si todavia no se habia pedido, se pregunta al servidor por donde va (camion o barco)
+  if (!seguimientos[c.id] && c.exportacion?.medio_transporte === 'barco') {
+    try {
+      const { data } = await api.get(`/administrador/lotes/${c.id}/seguimiento`)
+      seguimientos[c.id] = data
+      formEnvio.value.medio = data.medio_sugerido || 'camion'
+    } catch { /* se queda en camion */ }
+  }
 }
 
 function alListoMapaEnvio (m) {
@@ -370,14 +577,165 @@ function quitarPunto () {
 async function guardarEnvio () {
   guardandoEnvio.value = true
   try {
-    await admin.agregarEstadoEnvio(loteSeleccionado.value.id, formEnvio.value)
-    $q.notify({ type: 'positive', message: 'Estado de envío agregado.' })
+    const lote = loteSeleccionado.value
+    const datos = { ...formEnvio.value }
+    if (lote.exportacion?.medio_transporte !== 'barco') delete datos.medio
+    const { envio } = await admin.agregarEstadoEnvio(lote.id, datos)
+    delete seguimientos[lote.id]
+    $q.notify({ type: 'positive', message: envio?.distancia_km ? `Estado agregado · ${textoTramo(envio)}.` : 'Estado de envío agregado.' })
     dlgEnvio.value = false
   } catch (err) {
     $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo agregar el estado.' })
   } finally {
     guardandoEnvio.value = false
   }
+}
+
+// ---------- Enlace del chofer ----------
+const ocupadoEnlace = ref(null)
+
+function urlChofer (token) {
+  return `${window.location.origin}${window.location.pathname}#/chofer/${token}`
+}
+
+async function tokenDe (c) {
+  ocupadoEnlace.value = c.id
+  try {
+    return await admin.verEnlaceChofer(c.id)
+  } finally {
+    ocupadoEnlace.value = null
+  }
+}
+
+async function crearEnlace (c) {
+  ocupadoEnlace.value = c.id
+  try {
+    const token = await admin.crearEnlaceChofer(c.id)
+    try {
+      await copyToClipboard(urlChofer(token))
+      $q.notify({ type: 'positive', message: 'Enlace creado y copiado. Mándaselo al chofer.' })
+    } catch {
+      $q.notify({ type: 'positive', message: 'Enlace creado. Usa "Copiar enlace" o "Enviar por WhatsApp".' })
+    }
+  } catch (err) {
+    $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo crear el enlace.' })
+  } finally {
+    ocupadoEnlace.value = null
+  }
+}
+
+async function copiarEnlace (c) {
+  try {
+    const token = await tokenDe(c)
+    if (!token) throw new Error()
+    await copyToClipboard(urlChofer(token))
+    $q.notify({ type: 'positive', message: 'Enlace copiado.' })
+  } catch {
+    $q.notify({ type: 'negative', message: 'No se pudo copiar el enlace.' })
+  }
+}
+
+async function enviarWhatsapp (c) {
+  // La ventana se abre antes de esperar al servidor: si no, el navegador la bloquea
+  const ventana = window.open('', '_blank')
+  try {
+    const token = await tokenDe(c)
+    if (!token) throw new Error()
+    const texto = `Hola, para el envío del lote ${c.codigo_trazabilidad} abre este enlace en tu celular y toca "Empezar a compartir mi ubicación". Déjalo abierto durante el viaje: ${urlChofer(token)}`
+    const url = `https://wa.me/?text=${encodeURIComponent(texto)}`
+    if (ventana) {
+      ventana.opener = null
+      ventana.location.href = url
+    } else window.open(url, '_blank', 'noopener')
+  } catch {
+    ventana?.close()
+    $q.notify({ type: 'negative', message: 'No se pudo obtener el enlace.' })
+  }
+}
+
+function desactivarEnlace (c) {
+  $q.dialog({
+    title: 'Desactivar enlace del chofer',
+    message: 'El celular del chofer va a dejar de mandar su ubicación. si después quieres volver a seguirlo, tienes que crear un enlace nuevo.',
+    cancel: { label: 'Cancelar', flat: true, noCaps: true, color: 'grey-8' },
+    ok: { label: 'Desactivar', unelevated: true, noCaps: true, color: 'negative' }
+  }).onOk(async () => {
+    try {
+      await admin.quitarEnlaceChofer(c.id)
+      $q.notify({ type: 'positive', message: 'Enlace desactivado.' })
+    } catch (err) {
+      $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo desactivar.' })
+    }
+  })
+}
+
+// ---------- Documentos de exportacion ----------
+const TIPOS_DOCUMENTO = [
+  { value: 'fitosanitario', label: 'Certificado fitosanitario (SENASAG)' },
+  { value: 'certificado_origen', label: 'Certificado de origen (SENAVEX)' },
+  { value: 'declaracion_aduana', label: 'Declaración de exportación (Aduana Nacional)' },
+  { value: 'otro', label: 'Otro documento' }
+]
+const NOMBRES_DOCUMENTO = { fitosanitario: 'Certificado fitosanitario', certificado_origen: 'Certificado de origen', declaracion_aduana: 'Declaración de exportación' }
+function nombreDocumento (d) {
+  return d.nombre || NOMBRES_DOCUMENTO[d.tipo] || 'Documento'
+}
+
+const dlgDocumento = ref(false)
+const subiendo = ref(false)
+const loteDocumento = ref(null)
+const formDocumento = ref({})
+
+function abrirDialogoDocumento (c) {
+  loteDocumento.value = c
+  formDocumento.value = { tipo: 'fitosanitario', nombre: '', numero: '', fecha_emision: '', publico: true, archivo: null }
+  dlgDocumento.value = true
+}
+
+async function subirDocumento () {
+  const f = formDocumento.value
+  if (!f.archivo) {
+    $q.notify({ type: 'negative', message: 'Elige el archivo del documento.' })
+    return
+  }
+  if (f.tipo === 'otro' && !f.nombre) {
+    $q.notify({ type: 'negative', message: 'Escribe el nombre del documento.' })
+    return
+  }
+  subiendo.value = true
+  try {
+    await admin.subirDocumento(loteDocumento.value.id, { ...f, nombre: f.tipo === 'otro' ? f.nombre : null })
+    $q.notify({ type: 'positive', message: 'Documento subido.' })
+    dlgDocumento.value = false
+  } catch (err) {
+    $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo subir el documento.' })
+  } finally {
+    subiendo.value = false
+  }
+}
+
+async function descargar (d) {
+  try {
+    await admin.descargarDocumento(d)
+  } catch (err) {
+    $q.notify({ type: 'negative', message: await mensajeDeError(err, 'No se pudo descargar el documento.') })
+  }
+}
+
+function eliminarDocumento (c, d) {
+  $q.dialog({
+    title: 'Eliminar documento',
+    message: `¿Eliminar "${nombreDocumento(d)}" del lote ${c.codigo_trazabilidad}?`,
+    cancel: { label: 'Cancelar', flat: true, noCaps: true, color: 'grey-8' },
+    ok: { label: 'Eliminar', unelevated: true, noCaps: true, color: 'negative' }
+  }).onOk(async () => {
+    try {
+      await admin.eliminarDocumento(c.id, d.id)
+      $q.notify({ type: 'positive', message: 'Documento eliminado.' })
+    } catch (err) {
+      $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo eliminar.' })
+    }
+  })
 }
 
 onMounted(() => {
@@ -403,5 +761,19 @@ onMounted(() => {
 .toggle-medio {
   border: 1px solid rgba(139, 69, 19, 0.35);
   border-radius: 12px;
+}
+.seccion {
+  padding: 12px 14px;
+  border: 1px solid rgba(184, 132, 42, 0.3);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.seccion__titulo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: #4a3a2a;
 }
 </style>

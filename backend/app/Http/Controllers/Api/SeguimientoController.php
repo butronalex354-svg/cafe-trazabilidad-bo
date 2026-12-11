@@ -1,0 +1,260 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Auditoria;
+use App\Models\Cosecha;
+use App\Models\Exportacion;
+use App\Models\PosicionEnvio;
+use App\Services\Rutas\EstimadorLlegada;
+use App\Services\Rutas\Geo;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use OpenApi\Attributes as OA;
+
+/**
+ * Seguimiento del envio en vivo, como en Google Maps:
+ * - el chofer abre un enlace en su celular (sin cuenta) y su GPS se manda
+ *   solo cada pocos minutos; sin señal los guarda y los manda despues;
+ * - el mapa del QR y del Administrador muestran donde esta el camion, el
+ *   camino que falta y la hora estimada de llegada.
+ */
+class SeguimientoController extends Controller
+{
+    public function __construct(private EstimadorLlegada $estimador)
+    {
+    }
+
+    #[OA\Get(
+        path: '/trazabilidad/{codigo}/seguimiento',
+        summary: 'Dónde está el lote ahora y cuándo llega (público, sin login)',
+        tags: ['Trazabilidad pública'],
+        parameters: [new OA\Parameter(name: 'codigo', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
+        responses: [
+            new OA\Response(response: 200, description: '{ recorrido_gps, ultima_posicion_gps, estimacion }'),
+            new OA\Response(response: 404, description: 'No existe un lote con ese código'),
+        ]
+    )]
+    public function porCodigo(string $codigo)
+    {
+        $cosecha = Cosecha::with(['parcela', 'exportacion', 'envios'])->where('codigo_trazabilidad', $codigo)->first();
+        if (! $cosecha) {
+            return response()->json(['message' => 'No se encontró ningún lote con ese código.'], 404);
+        }
+
+        return response()->json($this->datos($cosecha));
+    }
+
+    #[OA\Get(
+        path: '/administrador/lotes/{id}/seguimiento',
+        summary: 'Dónde está el lote ahora y cuándo llega (Administrador)',
+        tags: ['Administrador'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        responses: [new OA\Response(response: 200, description: '{ recorrido_gps, ultima_posicion_gps, estimacion, medio_sugerido }')]
+    )]
+    public function porLote(int $id)
+    {
+        $cosecha = Cosecha::with(['parcela', 'exportacion', 'envios'])->findOrFail($id);
+
+        return response()->json($this->datos($cosecha) + ['medio_sugerido' => $this->estimador->medioSugerido($cosecha)]);
+    }
+
+    private function datos(Cosecha $cosecha): array
+    {
+        $posiciones = $cosecha->posiciones()->orderBy('registrado_en')->orderBy('id')->get();
+        $ultima = $posiciones->last();
+        $zona = config('app.zona_local');
+
+        return [
+            'recorrido_gps' => Geo::simplificar($posiciones->map(fn ($p) => [$p->lat, $p->lng])->all(), 500),
+            'ultima_posicion_gps' => $ultima ? [
+                'lat' => $ultima->lat,
+                'lng' => $ultima->lng,
+                'precision_m' => $ultima->precision_m,
+                'velocidad_kmh' => $ultima->velocidad_kmh,
+                'hora' => $ultima->registrado_en->copy()->setTimezone($zona)->toIso8601String(),
+            ] : null,
+            'estimacion' => $this->estimador->estimar($cosecha),
+        ];
+    }
+
+    // ---------- Enlace del chofer (lo crea el Administrador) ----------
+
+    #[OA\Post(
+        path: '/administrador/lotes/{id}/enlace-chofer',
+        summary: 'Crea (o cambia) el enlace para que el chofer comparta su GPS',
+        tags: ['Administrador'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        responses: [new OA\Response(response: 200, description: '{ token }'), new OA\Response(response: 422, description: 'El lote no fue exportado o ya se entregó')]
+    )]
+    public function crearEnlaceChofer(Request $request, int $id)
+    {
+        $cosecha = Cosecha::with(['exportacion', 'envios'])->findOrFail($id);
+        if (! $cosecha->exportacion) {
+            return response()->json(['message' => 'Primero autoriza la exportación de este lote.'], 422);
+        }
+        if ($cosecha->envios->contains('estado', 'entregado')) {
+            return response()->json(['message' => 'Este lote ya fue entregado.'], 422);
+        }
+
+        $token = Str::random(40);
+        $cosecha->exportacion->update(['token_chofer' => $token]);
+
+        Auditoria::registrar($request->user()->id, null, 'enlace_chofer',
+            "Creó el enlace para que el chofer comparta su ubicación en el envío del lote {$cosecha->codigo_trazabilidad}.",
+            ['lote' => $cosecha->codigo_trazabilidad]);
+
+        return response()->json(['token' => $token]);
+    }
+
+    #[OA\Get(
+        path: '/administrador/lotes/{id}/enlace-chofer',
+        summary: 'Muestra el enlace del chofer vigente',
+        tags: ['Administrador'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        responses: [new OA\Response(response: 200, description: '{ token } o { token: null }')]
+    )]
+    public function verEnlaceChofer(int $id)
+    {
+        $exportacion = Exportacion::where('cosecha_id', $id)->firstOrFail();
+
+        return response()->json(['token' => $exportacion->token_chofer]);
+    }
+
+    #[OA\Delete(
+        path: '/administrador/lotes/{id}/enlace-chofer',
+        summary: 'Desactiva el enlace del chofer (deja de recibir su GPS)',
+        tags: ['Administrador'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        responses: [new OA\Response(response: 200, description: 'Enlace desactivado')]
+    )]
+    public function quitarEnlaceChofer(Request $request, int $id)
+    {
+        $cosecha = Cosecha::with('exportacion')->findOrFail($id);
+        $cosecha->exportacion?->update(['token_chofer' => null]);
+
+        Auditoria::registrar($request->user()->id, null, 'quitar_enlace_chofer',
+            "Desactivó el enlace del chofer del lote {$cosecha->codigo_trazabilidad}.",
+            ['lote' => $cosecha->codigo_trazabilidad]);
+
+        return response()->json(['message' => 'Enlace del chofer desactivado.']);
+    }
+
+    // ---------- Lo que usa el celular del chofer (sin cuenta) ----------
+
+    #[OA\Get(
+        path: '/chofer/{token}',
+        summary: 'Datos del envío para la pantalla del chofer (con su enlace, sin login)',
+        tags: ['Trazabilidad pública'],
+        parameters: [new OA\Parameter(name: 'token', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
+        responses: [new OA\Response(response: 200, description: 'Lote, destino y lo último enviado'), new OA\Response(response: 404, description: 'Enlace no válido o desactivado')]
+    )]
+    public function chofer(string $token)
+    {
+        $cosecha = $this->cosechaDelChofer($token);
+        if (! $cosecha) {
+            return response()->json(['message' => 'Este enlace ya no funciona. Pide uno nuevo al administrador.'], 404);
+        }
+        $x = $cosecha->exportacion;
+        $ultima = $cosecha->posiciones()->orderByDesc('registrado_en')->first();
+
+        return response()->json([
+            'codigo' => $cosecha->codigo_trazabilidad,
+            'destino' => ['ciudad' => $x->ciudad_destino, 'pais' => $x->pais_destino, 'lat' => $x->lat_destino, 'lng' => $x->lng_destino],
+            'puerto' => $x->medio_transporte === 'barco' ? ['nombre' => $x->puerto_embarque, 'lat' => $x->lat_puerto, 'lng' => $x->lng_puerto] : null,
+            'medio_transporte' => $x->medio_transporte,
+            'entregado' => $cosecha->envios->contains('estado', 'entregado'),
+            'ultima_posicion' => $ultima ? [
+                'lat' => $ultima->lat,
+                'lng' => $ultima->lng,
+                'hora' => $ultima->registrado_en->copy()->setTimezone(config('app.zona_local'))->toIso8601String(),
+            ] : null,
+            'estimacion' => $this->estimador->estimar($cosecha),
+        ]);
+    }
+
+    #[OA\Post(
+        path: '/chofer/{token}/posiciones',
+        summary: 'El celular del chofer manda sus puntos GPS (de a uno o varios juntos si estuvo sin señal)',
+        tags: ['Trazabilidad pública'],
+        parameters: [new OA\Parameter(name: 'token', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
+            required: ['posiciones'],
+            properties: [new OA\Property(property: 'posiciones', type: 'array', items: new OA\Items(properties: [
+                new OA\Property(property: 'lat', type: 'number'),
+                new OA\Property(property: 'lng', type: 'number'),
+                new OA\Property(property: 'precision_m', type: 'number', nullable: true),
+                new OA\Property(property: 'velocidad_kmh', type: 'number', nullable: true),
+                new OA\Property(property: 'registrado_en', type: 'string', format: 'date-time'),
+            ]))]
+        )),
+        responses: [
+            new OA\Response(response: 201, description: '{ guardadas }'),
+            new OA\Response(response: 404, description: 'Enlace no válido o desactivado'),
+            new OA\Response(response: 422, description: 'Puntos inválidos o el lote ya se entregó'),
+        ]
+    )]
+    public function guardarPosiciones(Request $request, string $token)
+    {
+        $cosecha = $this->cosechaDelChofer($token);
+        if (! $cosecha) {
+            return response()->json(['message' => 'Este enlace ya no funciona. Pide uno nuevo al administrador.'], 404);
+        }
+        if ($cosecha->envios->contains('estado', 'entregado')) {
+            return response()->json(['message' => 'Este lote ya fue entregado: no hace falta seguir compartiendo la ubicación.'], 422);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'posiciones' => 'required|array|min:1|max:200',
+            'posiciones.*.lat' => 'required|numeric|between:-90,90',
+            'posiciones.*.lng' => 'required|numeric|between:-180,180',
+            'posiciones.*.precision_m' => 'nullable|numeric|min:0|max:100000',
+            'posiciones.*.velocidad_kmh' => 'nullable|numeric|min:0|max:300',
+            'posiciones.*.registrado_en' => 'required|date',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
+
+        $ahora = now();
+        $filas = [];
+        foreach ($request->input('posiciones') as $p) {
+            $hora = Carbon::parse($p['registrado_en'])->setTimezone(config('app.timezone'));
+            // Ni del futuro (reloj mal puesto) ni de hace mas de un mes
+            if ($hora->greaterThan($ahora->copy()->addMinutes(5)) || $hora->lessThan($ahora->copy()->subDays(30))) {
+                continue;
+            }
+            $filas[] = [
+                'cosecha_id' => $cosecha->id,
+                'lat' => round((float) $p['lat'], 7),
+                'lng' => round((float) $p['lng'], 7),
+                'precision_m' => isset($p['precision_m']) ? (int) round($p['precision_m']) : null,
+                'velocidad_kmh' => isset($p['velocidad_kmh']) ? round((float) $p['velocidad_kmh'], 1) : null,
+                'registrado_en' => $hora->format('Y-m-d H:i:s'),
+                'created_at' => $ahora->format('Y-m-d H:i:s'),
+            ];
+        }
+        if ($filas) {
+            PosicionEnvio::insert($filas);
+        }
+
+        return response()->json(['guardadas' => count($filas)], 201);
+    }
+
+    private function cosechaDelChofer(string $token): ?Cosecha
+    {
+        if (strlen($token) < 30) {
+            return null;
+        }
+        $exportacion = Exportacion::where('token_chofer', $token)->first();
+
+        return $exportacion ? Cosecha::with(['exportacion', 'envios', 'parcela'])->find($exportacion->cosecha_id) : null;
+    }
+}

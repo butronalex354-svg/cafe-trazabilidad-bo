@@ -36,6 +36,14 @@ export const useVerificacionStore = defineStore('verificacion', {
       return data
     },
 
+    // resultado: 'sin_deforestacion' | 'con_deforestacion'
+    async revisarDeforestacion (parcelaId, resultado) {
+      const { data } = await api.put(`/verificador/parcelas/${parcelaId}/deforestacion`, { resultado })
+      const parcela = this.detalle?.verificacion?.cosecha?.parcela
+      if (parcela && parcela.id === parcelaId) Object.assign(parcela, data.parcela)
+      return data
+    },
+
     async resolver (id, { estado, observaciones }) {
       const { data } = await api.put(`/verificador/solicitudes/${id}`, { estado, observaciones })
       const idx = this.solicitudes.findIndex(s => s.id === id)

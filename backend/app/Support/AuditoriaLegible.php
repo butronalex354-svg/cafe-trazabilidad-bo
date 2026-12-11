@@ -57,12 +57,26 @@ class AuditoriaLegible
         'ph_suelo' => 'pH del suelo',
         'humedad_suelo' => 'Humedad del suelo',
         'fertilidad' => 'Fertilidad',
+        'altitud_msnm' => 'Altitud (msnm)',
+        'comunidad' => 'Comunidad',
+        'municipio' => 'Municipio',
+        'provincia' => 'Provincia',
+        'departamento' => 'Departamento',
+        'deforestacion' => 'Revisión de deforestación',
+        'deforestacion_revisada_el' => 'Deforestación revisada el',
+        'deforestacion_revisada_por' => 'Deforestación revisada por',
+        'tipo_proceso' => 'Tipo de beneficio',
+        'kg_pergamino' => 'Peso en pergamino (kg)',
+        'kg_oro' => 'Peso en oro (kg)',
+        'puntaje_taza' => 'Puntaje de taza (SCA)',
+        'notas_cata' => 'Notas de cata',
+        'criba' => 'Criba (tamaño del grano)',
         'observaciones' => 'Observaciones',
     ];
 
     public const ETAPAS = [
         'despulpado' => 'Despulpado', 'fermentacion' => 'Fermentación', 'lavado' => 'Lavado',
-        'secado' => 'Secado', 'tostado' => 'Tostado', 'envasado' => 'Envasado', 'embalaje' => 'Embalaje',
+        'secado' => 'Secado', 'trillado' => 'Trillado', 'tostado' => 'Tostado', 'envasado' => 'Envasado', 'embalaje' => 'Embalaje',
     ];
 
     public const ESTADOS_ENVIO = [
@@ -73,6 +87,8 @@ class AuditoriaLegible
     private const VALORES = [
         'etapa' => self::ETAPAS,
         'clasificacion' => ['primera' => 'Primera', 'segunda' => 'Segunda', 'tercera' => 'Tercera', 'exportacion' => 'Exportación'],
+        'tipo_proceso' => ['lavado' => 'Lavado', 'natural' => 'Natural', 'honey' => 'Honey'],
+        'deforestacion' => ['sin_deforestacion' => 'Sin deforestación después de 2020', 'con_deforestacion' => 'Con deforestación después de 2020'],
     ];
 
     private const ESTADOS = [
@@ -102,11 +118,12 @@ class AuditoriaLegible
     /** Filtro "Tipo" de la pantalla de Auditoria. */
     public const TIPOS = [
         'cuentas' => ['crear_usuario', 'aprobar_usuario', 'rechazar_usuario', 'desactivar_usuario', 'reactivar_usuario',
-            'restablecer_password', 'recuperar_admin', 'crear_password_propia', 'eliminar_usuario', 'editar_cuenta', 'cambiar_rol'],
+            'restablecer_password', 'pedir_password', 'recuperar_admin', 'crear_password_propia', 'eliminar_usuario', 'editar_cuenta', 'cambiar_rol'],
         'lotes' => ['parcela', 'cosecha', 'inventario'],
         'procesamiento' => ['etapaprocesamiento', 'controlcalidad'],
         'verificacion' => ['verificacion'],
-        'exportacion' => ['autorizar_exportacion', 'agregar_estado_envio', 'atender_reclamo'],
+        'exportacion' => ['autorizar_exportacion', 'agregar_estado_envio', 'atender_reclamo', 'enlace_chofer', 'quitar_enlace_chofer',
+            'subir_documento', 'eliminar_documento'],
         'respaldos' => ['descargar_respaldo'],
     ];
 

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
+import { aFormData, descargarDesdeApi } from '@/utils/descargas'
 
 // Módulo 1 - Producción (RF01-03): perfil del productor, parcelas y cosechas.
 export const useProduccionStore = defineStore('produccion', {
@@ -7,6 +8,7 @@ export const useProduccionStore = defineStore('produccion', {
     perfil: null,
     parcelas: [],
     cosechas: [],
+    certificaciones: [],
     cargando: false
   }),
 
@@ -88,6 +90,37 @@ export const useProduccionStore = defineStore('produccion', {
       const idx = this.cosechas.findIndex(c => c.id === id)
       if (idx !== -1) this.cosechas[idx].verificacion = data.verificacion
       return data
+    },
+
+    // Beneficio del lote: { tipo_proceso, kg_pergamino, kg_oro }
+    async guardarBeneficio (id, datos) {
+      const { data } = await api.put(`/cosechas/${id}/beneficio`, datos)
+      const idx = this.cosechas.findIndex(c => c.id === id)
+      if (idx !== -1) this.cosechas[idx] = { ...this.cosechas[idx], ...data }
+      return data
+    },
+
+    // ---------- Certificaciones (organico, comercio justo...) ----------
+    async cargarCertificaciones () {
+      const { data } = await api.get('/productor/certificaciones')
+      this.certificaciones = data
+      return data
+    },
+
+    // datos: { tipo, nombre?, entidad, codigo?, vence_el?, archivo?: File }
+    async crearCertificacion (datos) {
+      const { data } = await api.post('/productor/certificaciones', aFormData(datos))
+      this.certificaciones.push(data)
+      return data
+    },
+
+    async eliminarCertificacion (id) {
+      await api.delete(`/productor/certificaciones/${id}`)
+      this.certificaciones = this.certificaciones.filter(c => c.id !== id)
+    },
+
+    async descargarCertificacion (c) {
+      await descargarDesdeApi(`/productor/certificaciones/${c.id}/archivo`, c.nombre_archivo || 'certificacion')
     },
 
     async eliminarCosecha (id) {

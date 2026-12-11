@@ -23,6 +23,11 @@ class ControlCalidadController extends Controller
             'defectos' => 'nullable|integer|min:0',
             'clasificacion' => 'nullable|in:primera,segunda,tercera,exportacion',
             'observaciones' => 'nullable|string|max:1000',
+            // Cata con el protocolo SCA: desde 80 puntos es cafe de especialidad
+            'puntaje_taza' => 'nullable|numeric|between:0,100',
+            'notas_cata' => 'nullable|string|max:255',
+            // Criba (malla): tamaño del grano en 64avos de pulgada
+            'criba' => 'nullable|integer|between:10,20',
         ];
     }
 
@@ -73,6 +78,9 @@ class ControlCalidadController extends Controller
                 new OA\Property(property: 'defectos', type: 'integer', nullable: true),
                 new OA\Property(property: 'clasificacion', type: 'string', enum: ['primera', 'segunda', 'tercera', 'exportacion'], nullable: true),
                 new OA\Property(property: 'observaciones', type: 'string', nullable: true),
+                new OA\Property(property: 'puntaje_taza', type: 'number', nullable: true, description: 'Puntaje de taza SCA (0 a 100; desde 80 es especialidad)'),
+                new OA\Property(property: 'notas_cata', type: 'string', nullable: true, example: 'Chocolate, cítricos, panela'),
+                new OA\Property(property: 'criba', type: 'integer', nullable: true, description: 'Tamaño del grano (malla 10 a 20)'),
             ]
         )),
         responses: [new OA\Response(response: 201, description: 'Control registrado'), new OA\Response(response: 422, description: 'Datos inválidos o lote ajeno')]
@@ -99,6 +107,7 @@ class ControlCalidadController extends Controller
 
         $control = ControlCalidad::create($request->only([
             'cosecha_id', 'fecha', 'humedad', 'defectos', 'clasificacion', 'observaciones',
+            'puntaje_taza', 'notas_cata', 'criba',
         ]));
 
         return response()->json($control, 201);
@@ -145,6 +154,7 @@ class ControlCalidadController extends Controller
 
         $control->update($request->only([
             'cosecha_id', 'fecha', 'humedad', 'defectos', 'clasificacion', 'observaciones',
+            'puntaje_taza', 'notas_cata', 'criba',
         ]));
 
         return response()->json($control);

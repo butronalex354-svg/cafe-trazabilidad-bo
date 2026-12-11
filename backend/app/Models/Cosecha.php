@@ -24,6 +24,14 @@ class Cosecha extends Model
         'variedad_cafe',
         'codigo_trazabilidad',
         'rendimiento_kg_ha',
+        'tipo_proceso',
+        'kg_pergamino',
+        'kg_oro',
+    ];
+
+    protected $casts = [
+        'kg_pergamino' => 'float',
+        'kg_oro' => 'float',
     ];
 
     protected static function booted(): void
@@ -102,5 +110,17 @@ class Cosecha extends Model
     public function envios(): HasMany
     {
         return $this->hasMany(Envio::class, 'cosecha_id');
+    }
+
+    // GPS que manda el celular del chofer durante el viaje
+    public function posiciones(): HasMany
+    {
+        return $this->hasMany(PosicionEnvio::class, 'cosecha_id');
+    }
+
+    // Fitosanitario, certificado de origen, declaracion de aduana...
+    public function documentos(): HasMany
+    {
+        return $this->hasMany(DocumentoExportacion::class, 'cosecha_id');
     }
 }

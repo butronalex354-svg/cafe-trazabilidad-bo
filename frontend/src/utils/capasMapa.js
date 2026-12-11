@@ -68,6 +68,111 @@ export function lineaRuta (latlngs, { pendiente = false } = {}) {
   ])
 }
 
+// Camino real de un tramo (el que calculo el servidor por carretera o por mar):
+// el camion en dorado, el barco en azul con rayas cortas. Lo que falta
+// recorrer va mas claro y punteado, como la ruta sugerida de Google Maps.
+export const COLOR_MEDIO = { camion: '#ffb300', barco: '#1e88e5' }
+export function lineaTramo (latlngs, medio = 'camion', { pendiente = false } = {}) {
+  const color = COLOR_MEDIO[medio] || COLOR_BORDE
+  const raya = medio === 'barco' ? '10 8' : null
+  return L.featureGroup([
+    L.polyline(latlngs, { ...HALO, weight: pendiente ? 6 : 8, opacity: pendiente ? 0.3 : 0.5 }),
+    L.polyline(latlngs, {
+      color,
+      weight: pendiente ? 3.5 : 4.5,
+      opacity: pendiente ? 0.75 : 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      ...(pendiente ? { dashArray: '2 9' } : raya ? { dashArray: raya } : {})
+    })
+  ])
+}
+
+// Rastro que dejo el GPS del celular del chofer (verde, fino)
+export function lineaGps (latlngs) {
+  return L.featureGroup([
+    L.polyline(latlngs, { color: '#1b5e20', weight: 5, opacity: 0.35, interactive: false }),
+    L.polyline(latlngs, { color: '#66bb6a', weight: 2.5, opacity: 0.95, interactive: false })
+  ])
+}
+
+// Donde esta el lote ahora: un camion o un barco con un pulso, como el punto
+// azul de "estas aqui" en Google Maps
+export function iconoVehiculo (medio = 'camion', { enVivo = false } = {}) {
+  const icono = medio === 'barco' ? 'directions_boat' : 'local_shipping'
+  return L.divIcon({
+    html: `<span class="vehiculo-envio${enVivo ? ' vehiculo-envio--vivo' : ''}" style="--color-vehiculo:${COLOR_MEDIO[medio] || '#ffb300'}"><i class="material-icons" aria-hidden="true">${icono}</i></span>`,
+    className: 'vehiculo-envio__contenedor',
+    iconSize: [38, 38],
+    iconAnchor: [19, 19],
+    popupAnchor: [0, -18]
+  })
+}
+
+// El servidor manda la ruta por mar "seguida" (sin saltar de +180 a -180 al
+// cruzar el Pacifico): un punto suelto (el destino) se corre una vuelta entera
+// para quedar del mismo lado que la linea que llega a el.
+export function mismaVuelta (lat, lng, referenciaLng) {
+  if (!Number.isFinite(referenciaLng)) return [lat, lng]
+  let x = lng
+  while (x - referenciaLng > 180) x -= 360
+  while (referenciaLng - x > 180) x += 360
+  return [lat, x]
+}
+
+// ---------- Perdida de bosque (para revisar deforestacion) ----------
+// Datos de Hansen/UMD/Google/USGS/NASA (licencia CC BY 4.0) que publica
+// Global Forest Watch. Cada pixel trae en el canal azul el año en que se
+// perdio el bosque (1 = 2001, 2 = 2002...). Se pinta en rojo lo perdido desde
+// 2021, despues de la fecha de corte del reglamento europeo (31/12/2020), y en
+// naranja lo de 2001 a 2020.
+export const ANIO_CORTE_DEFORESTACION = 2021
+const URL_PERDIDA_BOSQUE = 'https://tiles.globalforestwatch.org/umd_tree_cover_loss/latest/dynamic/{z}/{x}/{y}.png'
+
+export function capaPerdidaBosque () {
+  const Capa = L.GridLayer.extend({
+    createTile (coords, listo) {
+      const lienzo = document.createElement('canvas')
+      const tam = this.getTileSize()
+      lienzo.width = tam.x
+      lienzo.height = tam.y
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.onload = () => {
+        const ctx = lienzo.getContext('2d', { willReadFrequently: true })
+        ctx.drawImage(img, 0, 0, tam.x, tam.y)
+        try {
+          const datos = ctx.getImageData(0, 0, tam.x, tam.y)
+          const d = datos.data
+          for (let i = 0; i < d.length; i += 4) {
+            const anio = d[i + 2] ? 2000 + d[i + 2] : 0
+            if (!d[i + 3] || !anio) {
+              d[i + 3] = 0
+              continue
+            }
+            const reciente = anio >= ANIO_CORTE_DEFORESTACION
+            d[i] = reciente ? 229 : 255
+            d[i + 1] = reciente ? 23 : 152
+            d[i + 2] = reciente ? 64 : 0
+            d[i + 3] = reciente ? 235 : 150
+          }
+          ctx.putImageData(datos, 0, 0)
+        } catch { /* el navegador no deja leer la imagen: se ve tal cual llega */ }
+        listo(null, lienzo)
+      }
+      img.onerror = () => listo(null, lienzo) // sin datos en esa zona
+      img.src = L.Util.template(URL_PERDIDA_BOSQUE, coords)
+      return lienzo
+    }
+  })
+  return new Capa({
+    maxNativeZoom: 12,
+    opacity: 0.9,
+    zIndex: 5,
+    attribution: 'Pérdida de bosque: Hansen/UMD/Google/USGS/NASA, vía <a href="https://www.globalforestwatch.org" target="_blank" rel="noopener">Global Forest Watch</a>'
+  })
+}
+
 // Texto seguro para meter en un popup (los datos vienen de lo que escribe la gente)
 export function escapar (texto) {
   return String(texto ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))

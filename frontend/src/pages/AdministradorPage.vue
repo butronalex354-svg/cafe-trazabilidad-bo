@@ -130,6 +130,10 @@
           <q-item-label caption>{{ u.email }}</q-item-label>
           <!-- Si ya creo su propia contraseña (o todavia tiene la temporal que le diste) y cuando entro por ultima vez -->
           <q-item-label caption class="estado-acceso">
+            <span v-if="u.pidio_password" class="estado-acceso__item estado-acceso--pidio">
+              <q-icon name="lock_reset" size="14px" /> Pidió una contraseña nueva ({{ formatearIngreso(u.pidio_password) }})
+              <q-btn flat dense no-caps size="sm" color="purple-8" label="Darle una temporal" class="q-ml-xs" @click="abrirDialogoPassword(u)" />
+            </span>
             <span v-if="u.debe_cambiar_password" class="estado-acceso__item estado-acceso--pendiente">
               <q-icon name="hourglass_top" size="14px" /> Falta que cree su contraseña
             </span>
@@ -360,6 +364,9 @@ async function restablecerPassword () {
   try {
     await admin.restablecerPassword(usuarioPassword.value.id, passwordNueva.value, passwordAdmin.value)
     $q.notify({ type: 'positive', multiLine: true, timeout: 7000, message: `Listo: pásale la contraseña temporal a ${usuarioPassword.value.nombre}. Al entrar, el sistema le pedirá crear la suya.` })
+    // El pedido de "olvidé mi contraseña" queda atendido
+    usuarioPassword.value.pidio_password = null
+    usuarioPassword.value.debe_cambiar_password = true
     dialogoPassword.value = false
   } catch (err) {
     $q.notify({ type: 'negative', message: mensajeDeError(err, 'No se pudo cambiar la contraseña.') })
@@ -546,6 +553,10 @@ onMounted(async () => {
 }
 .estado-acceso--pendiente {
   color: #e65100;
+  font-weight: 600;
+}
+.estado-acceso--pidio {
+  color: #6a1b9a;
   font-weight: 600;
 }
 .estado-acceso--ok {

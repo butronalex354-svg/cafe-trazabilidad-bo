@@ -5,20 +5,24 @@ use App\Http\Controllers\Api\AjustesController;
 use App\Http\Controllers\Api\AlertaController;
 use App\Http\Controllers\Api\ArchivoController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CertificacionController;
 use App\Http\Controllers\Api\CatalogoController;
 use App\Http\Controllers\Api\ClimaController;
 use App\Http\Controllers\Api\ConfiguracionController;
 use App\Http\Controllers\Api\ControlCalidadController;
 use App\Http\Controllers\Api\CosechaController;
 use App\Http\Controllers\Api\DiagnosticoController;
+use App\Http\Controllers\Api\DocumentoExportacionController;
 use App\Http\Controllers\Api\EtapaProcesamientoController;
 use App\Http\Controllers\Api\GoogleAuthController;
 use App\Http\Controllers\Api\InventarioController;
 use App\Http\Controllers\Api\NotificacionController;
 use App\Http\Controllers\Api\ObservacionController;
 use App\Http\Controllers\Api\ParcelaController;
+use App\Http\Controllers\Api\PasswordOlvidadaController;
 use App\Http\Controllers\Api\ProductorController;
 use App\Http\Controllers\Api\RecomendacionController;
+use App\Http\Controllers\Api\SeguimientoController;
 use App\Http\Controllers\Api\TrazabilidadController;
 use App\Http\Controllers\Api\VerificacionController;
 use Illuminate\Support\Facades\Route;
@@ -27,6 +31,8 @@ use Illuminate\Support\Facades\Route;
 // en el login y spam de registros. Laravel responde 429 al superarlo.
 Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:6,1');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:6,1');
+// "¿Olvidaste tu contraseña?": el pedido le llega al Administrador
+Route::post('/password/olvide', [PasswordOlvidadaController::class, 'pedir'])->middleware('throttle:3,1');
 
 // Login con Google (navegacion de pagina completa, no JSON -- ver GoogleAuthController).
 Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect'])->middleware('throttle:10,1');
@@ -35,6 +41,14 @@ Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->
 // Modulo 7 - Exportacion (RF18-22): pagina publica del Comprador, sin login.
 Route::get('/trazabilidad/{codigo}', [TrazabilidadController::class, 'porCodigo']);
 Route::post('/trazabilidad/{codigo}/reclamos', [TrazabilidadController::class, 'registrarReclamo']);
+// Donde esta el lote ahora, el camino que falta y la hora estimada de llegada
+Route::get('/trazabilidad/{codigo}/seguimiento', [SeguimientoController::class, 'porCodigo'])->middleware('throttle:60,1');
+Route::get('/trazabilidad/{codigo}/documentos/{id}', [DocumentoExportacionController::class, 'descargarPublico'])->middleware('throttle:30,1');
+Route::get('/trazabilidad/{codigo}/certificaciones/{id}', [CertificacionController::class, 'descargarPublico'])->middleware('throttle:30,1');
+
+// Celular del chofer: comparte su GPS con el enlace que le paso el Administrador (sin cuenta)
+Route::get('/chofer/{token}', [SeguimientoController::class, 'chofer'])->middleware('throttle:30,1');
+Route::post('/chofer/{token}/posiciones', [SeguimientoController::class, 'guardarPosiciones'])->middleware('throttle:30,1');
 
 // cuenta.activa: corta la sesion si el Administrador desactivo la cuenta.
 // rol:...: guardia central de roles (app/Http/Middleware/VerificarRol.php).
@@ -59,6 +73,13 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
 
         Route::apiResource('parcelas', ParcelaController::class)->except(['show']);
         Route::apiResource('cosechas', CosechaController::class)->except(['show']);
+        Route::put('/cosechas/{id}/beneficio', [CosechaController::class, 'beneficio']);
+
+        // Certificaciones del productor (organico, comercio justo...)
+        Route::get('/productor/certificaciones', [CertificacionController::class, 'index']);
+        Route::post('/productor/certificaciones', [CertificacionController::class, 'store']);
+        Route::delete('/productor/certificaciones/{id}', [CertificacionController::class, 'destroy']);
+        Route::get('/productor/certificaciones/{id}/archivo', [CertificacionController::class, 'descargar']);
 
         // Modulo 2 - Monitoreo (RF04-05)
         Route::get('/parcelas/{id}/clima', [ClimaController::class, 'porParcela']);
@@ -94,6 +115,7 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         Route::put('/verificador/solicitudes/{id}', [VerificacionController::class, 'resolver']);
         Route::get('/verificador/mi-historial', [VerificacionController::class, 'miHistorial']);
         Route::put('/verificador/parcelas/{id}/parametros-suelo', [VerificacionController::class, 'definirParametrosSuelo']);
+        Route::put('/verificador/parcelas/{id}/deforestacion', [VerificacionController::class, 'revisarDeforestacion']);
     });
 
     // Administrador (RF23 exportacion, RF24-25 usuarios/roles, RF27 auditoria parcial)
@@ -121,6 +143,15 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         Route::put('/administrador/lotes/{id}/autorizar-exportacion', [AdministradorController::class, 'autorizarExportacion']);
         Route::get('/administrador/lotes-exportados', [AdministradorController::class, 'lotesExportados']);
         Route::post('/administrador/lotes/{id}/envio', [AdministradorController::class, 'agregarEstadoEnvio']);
+        Route::get('/administrador/lotes/{id}/seguimiento', [SeguimientoController::class, 'porLote']);
+        Route::get('/administrador/lotes/{id}/enlace-chofer', [SeguimientoController::class, 'verEnlaceChofer']);
+        Route::post('/administrador/lotes/{id}/enlace-chofer', [SeguimientoController::class, 'crearEnlaceChofer']);
+        Route::delete('/administrador/lotes/{id}/enlace-chofer', [SeguimientoController::class, 'quitarEnlaceChofer']);
+        // Documentos de exportacion (fitosanitario, certificado de origen, aduana)
+        Route::get('/administrador/lotes/{id}/documentos', [DocumentoExportacionController::class, 'index']);
+        Route::post('/administrador/lotes/{id}/documentos', [DocumentoExportacionController::class, 'store']);
+        Route::delete('/administrador/documentos/{id}', [DocumentoExportacionController::class, 'destroy']);
+        Route::get('/administrador/documentos/{id}/archivo', [DocumentoExportacionController::class, 'descargar']);
         Route::get('/administrador/reclamos', [AdministradorController::class, 'reclamos']);
         Route::put('/administrador/reclamos/{id}/atender', [AdministradorController::class, 'atenderReclamo']);
         Route::get('/administrador/lotes/buscar', [AdministradorController::class, 'buscarLotes']);

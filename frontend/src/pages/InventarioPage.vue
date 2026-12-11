@@ -89,7 +89,7 @@
           </q-item-section>
           <q-item-section>
             <q-item-label>{{ i.cosecha.variedad_cafe }} · {{ i.cosecha.codigo_trazabilidad }}</q-item-label>
-            <q-item-label caption>{{ i.cosecha.parcela?.nombre_parcela }} · {{ i.cantidad_disponible }} kg disponibles</q-item-label>
+            <q-item-label caption>{{ i.cosecha.parcela?.nombre_parcela }} · {{ i.cantidad_disponible }} kg disponibles ({{ formatoNumero(aQuintales(i.cantidad_disponible)) }} qq)</q-item-label>
             <q-item-label v-if="i.stock_minimo !== null" caption class="text-grey-7">
               Stock mínimo: {{ i.stock_minimo }} kg
               <template v-if="i.stock_maximo !== null"> · máximo: {{ i.stock_maximo }} kg</template>
@@ -166,6 +166,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useQuasar } from 'quasar'
 import { useProduccionStore } from '@/stores/produccion'
 import { useInventarioStore } from '@/stores/inventario'
+import { aQuintales, formatoNumero } from '@/utils/cafe'
 
 const $q = useQuasar()
 const produccion = useProduccionStore()
