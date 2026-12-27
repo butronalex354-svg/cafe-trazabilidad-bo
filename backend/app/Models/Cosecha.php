@@ -123,4 +123,10 @@ class Cosecha extends Model
     {
         return $this->hasMany(DocumentoExportacion::class, 'cosecha_id');
     }
+
+    // "Me interesa este cafe" de los compradores
+    public function pedidos(): HasMany
+    {
+        return $this->hasMany(PedidoCompra::class, 'cosecha_id');
+    }
 }

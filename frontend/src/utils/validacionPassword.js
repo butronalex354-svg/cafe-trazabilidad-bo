@@ -9,10 +9,15 @@ export function passwordValida (valor) {
 // Para :rules de q-input
 export const reglaPassword = (valor) => passwordValida(valor) || MENSAJE_PASSWORD
 
+// Lo mismo para las pantallas que también ven compradores de afuera (registro)
+export const MENSAJE_PASSWORD_EN = 'At least 8 characters, with letters and numbers'
+export const reglaPasswordIdioma = (idioma) => (valor) => passwordValida(valor) || (idioma === 'en' ? MENSAJE_PASSWORD_EN : MENSAJE_PASSWORD)
+
 // Mensaje claro cuando el backend rechaza los datos (422), en vez del generico "Datos invalidos".
-export function mensajeDeError (err, porDefecto) {
+export function mensajeDeError (err, porDefecto, idioma = 'es') {
   const errores = err.response?.data?.errors || {}
-  if (errores.password || errores.password_nueva) return MENSAJE_PASSWORD + '.'
-  if (errores.email) return 'El correo no es válido o ya está registrado.'
+  const en = idioma === 'en'
+  if (errores.password || errores.password_nueva) return (en ? MENSAJE_PASSWORD_EN : MENSAJE_PASSWORD) + '.'
+  if (errores.email) return en ? 'The email is not valid or is already registered.' : 'El correo no es válido o ya está registrado.'
   return err.response?.data?.message || porDefecto
 }

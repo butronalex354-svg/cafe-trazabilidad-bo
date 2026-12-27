@@ -56,17 +56,17 @@
           <q-icon name="apps" size="22px" />
           <span v-if="pendientesEnMas" class="pestana__punto" aria-hidden="true" />
         </span>
-        <span class="pestana__texto">Más</span>
+        <span class="pestana__texto">{{ ingles ? 'More' : 'Más' }}</span>
       </button>
     </nav>
 
     <!-- "Más": todas las demás secciones del rol -->
     <q-dialog v-model="hoja" position="bottom">
-      <div class="hoja" role="dialog" aria-label="Todas las secciones">
+      <div class="hoja" role="dialog" :aria-label="ingles ? 'All sections' : 'Todas las secciones'">
         <span class="hoja__asa" aria-hidden="true" />
         <div class="hoja__cabecera">
           <div>
-            <div class="hoja__titulo">Todas las secciones</div>
+            <div class="hoja__titulo">{{ ingles ? 'All sections' : 'Todas las secciones' }}</div>
             <div class="hoja__usuario">{{ nombre }} · {{ rol }}</div>
           </div>
           <button v-close-popup type="button" class="hoja__cerrar" aria-label="Cerrar">
@@ -92,7 +92,7 @@
         </div>
 
         <button v-close-popup type="button" class="hoja__salir" @click="emit('salir')">
-          <q-icon name="logout" size="20px" /> Cerrar sesión
+          <q-icon name="logout" size="20px" /> {{ ingles ? 'Sign out' : 'Cerrar sesión' }}
         </button>
       </div>
     </q-dialog>
@@ -109,7 +109,9 @@ const props = defineProps({
   // Las rutas que van fijas en la barra (hasta 4); el resto va en "Más"
   rutasAtajos: { type: Array, required: true },
   nombre: { type: String, default: '' },
-  rol: { type: String, default: '' }
+  rol: { type: String, default: '' },
+  // El comprador puede tener el panel en inglés
+  ingles: { type: Boolean, default: false }
 })
 const emit = defineEmits(['salir'])
 const route = useRoute()

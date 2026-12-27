@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Comprador;
 use App\Models\Productor;
 use App\Models\User;
+use App\Support\AvisosComprador;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -19,12 +21,16 @@ class AuthController extends Controller
      */
     #[OA\Post(
         path: '/register',
-        summary: 'Registra una cuenta nueva de Productor',
-        description: 'La cuenta queda en estado "pendiente" hasta que un Administrador la aprueba (RF25). No requiere login.',
+        summary: 'Registra una cuenta nueva de Productor o de Comprador',
+        description: 'Productor: queda "pendiente" hasta que un Administrador la aprueba (RF25). Comprador (tipo=comprador): entra al momento y recibe su token. No requiere login.',
         tags: ['Autenticación'],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
-            required: ['nombre', 'email', 'password', 'password_confirmation', 'ci', 'telefono', 'direccion'],
+            required: ['nombre', 'email', 'password', 'password_confirmation'],
             properties: [
+                new OA\Property(property: 'tipo', type: 'string', enum: ['productor', 'comprador'], description: 'productor por defecto'),
+                new OA\Property(property: 'empresa', type: 'string', nullable: true, description: 'Solo comprador'),
+                new OA\Property(property: 'pais', type: 'string', description: 'Solo comprador (obligatorio)'),
+                new OA\Property(property: 'ciudad', type: 'string', nullable: true, description: 'Solo comprador'),
                 new OA\Property(property: 'nombre', type: 'string', example: 'Juan Mamani'),
                 new OA\Property(property: 'email', type: 'string', format: 'email', example: 'juan@cafe.bo'),
                 new OA\Property(property: 'password', type: 'string', format: 'password', minLength: 6),
@@ -36,12 +42,22 @@ class AuthController extends Controller
             ]
         )),
         responses: [
-            new OA\Response(response: 201, description: 'Cuenta creada, pendiente de aprobación'),
+            new OA\Response(response: 201, description: 'Cuenta creada (productor: pendiente de aprobación; comprador: con token)'),
             new OA\Response(response: 422, description: 'Datos inválidos (ej. email ya registrado)'),
         ]
     )]
     public function register(Request $request)
     {
+        if ($request->input('tipo') === 'comprador') {
+            return $this->registrarComprador($request);
+        }
+
+        // Solicitud de trabajo como verificador de calidad: llega al
+        // Administrador y recien con su aprobacion puede entrar.
+        if ($request->input('trabajo') === 'verificador') {
+            return $this->solicitarVerificador($request);
+        }
+
         $validator = Validator::make($request->all(), [
             'nombre' => 'required|string|max:150',
             'email' => 'required|email|max:150|unique:usuario,email',
@@ -85,11 +101,160 @@ class AuthController extends Controller
             ]);
         });
 
+        AvisosComprador::aLosAdministradores(
+            'Nueva solicitud de trabajo',
+            "{$request->nombre} ({$request->email}) quiere trabajar como Productor. Revisa sus datos y acéptalo o recházalo.",
+            '/administrador'
+        );
+
         // No se entrega token aca: la cuenta queda "pendiente" hasta que el
         // Administrador la apruebe, asi que no debe poder entrar todavia.
         return response()->json([
-            'message' => 'Cuenta creada correctamente. Tu cuenta debe ser aprobada por un administrador antes de que puedas iniciar sesión.',
+            'message' => 'Tu solicitud llegó al administrador. Cuando la acepte te avisaremos por correo y ya podrás entrar.',
         ], 201);
+    }
+
+    /**
+     * Solicitud de trabajo como Verificador de calidad (catador, agronomo):
+     * la cuenta queda "pendiente" hasta que el Administrador la acepta.
+     */
+    private function solicitarVerificador(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'nombre' => 'required|string|max:150',
+            'email' => 'required|email|max:150|unique:usuario,email',
+            'password' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
+            'telefono' => 'required|string|max:20',
+            'acreditacion' => 'required|string|max:100',
+            'entidad_verificadora' => 'nullable|string|max:150',
+        ], [
+            'nombre.required' => 'Escribe tu nombre completo.',
+            'email.unique' => 'Ese correo ya tiene una cuenta. Inicia sesión.',
+            'telefono.required' => 'Escribe tu celular.',
+            'acreditacion.required' => 'Cuéntanos tu experiencia o tu título.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        User::create([
+            'nombre' => $request->nombre,
+            'email' => $request->email,
+            'password' => $request->password,
+            'rol' => 'verificador',
+            'estado' => 'pendiente',
+            'telefono' => $request->telefono,
+            'acreditacion' => $request->acreditacion,
+            'entidad_verificadora' => $request->input('entidad_verificadora') ?: null,
+        ]);
+
+        AvisosComprador::aLosAdministradores(
+            'Nueva solicitud de trabajo',
+            "{$request->nombre} ({$request->email}) quiere trabajar como Verificador de calidad. Revisa sus datos y acéptalo o recházalo.",
+            '/administrador'
+        );
+
+        return response()->json([
+            'message' => 'Tu solicitud llegó al administrador. Cuando la acepte te avisaremos por correo y ya podrás entrar.',
+        ], 201);
+    }
+
+    /**
+     * El comprador (cliente) se registra solo y entra al momento: lo unico
+     * que puede hacer es ver el cafe, pedirlo y seguir lo que compro. Lo que
+     * es privado (documentos, envio) solo lo ve cuando el Administrador le
+     * vende un lote.
+     */
+    /** Mensaje en el idioma de la pantalla (cabecera X-Idioma); solo para compradores y el login */
+    private static function t(string $es, string $en): string
+    {
+        return request()->header('X-Idioma') === 'en' ? $en : $es;
+    }
+
+    private function registrarComprador(Request $request)
+    {
+        if ($request->header('X-Idioma') === 'en') {
+            // los demás errores de validación también en inglés (solo en esta petición)
+            app()->setLocale('en');
+        }
+
+        $validator = Validator::make($request->all(), [
+            'nombre' => 'required|string|max:150',
+            'email' => 'required|email|max:150|unique:usuario,email',
+            'password' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
+            'empresa' => 'nullable|string|max:150',
+            'pais' => 'required|string|max:80',
+            'ciudad' => 'nullable|string|max:120',
+            'telefono' => ['nullable', 'string', 'max:20', 'regex:/^\+?[0-9][0-9 \-]{5,18}[0-9]$/'],
+        ], [
+            'nombre.required' => self::t('Escribe tu nombre.', 'Type your name.'),
+            'email.unique' => self::t('Ese correo ya tiene una cuenta. Inicia sesión.', 'That email already has an account. Please sign in.'),
+            'pais.required' => self::t('Elige tu país.', 'Choose your country.'),
+            'telefono.regex' => self::t('Escribe un celular válido: solo números, por ejemplo +49 151 2345678.', 'Type a valid phone number: numbers only, for example +49 151 2345678.'),
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $usuario = DB::transaction(function () use ($request) {
+            $usuario = User::create([
+                'nombre' => $request->nombre,
+                'email' => $request->email,
+                'password' => $request->password,
+                'rol' => 'comprador',
+                'estado' => 'aprobado',
+                'telefono' => $request->input('telefono') ?: null,
+            ]);
+
+            Comprador::create([
+                'usuario_id' => $usuario->id,
+                'empresa' => $request->input('empresa') ?: null,
+                'pais' => $request->pais,
+                'ciudad' => $request->input('ciudad') ?: null,
+                // el idioma en que estaba la pantalla al crear la cuenta
+                'idioma' => $request->header('X-Idioma') === 'en' ? 'en' : 'es',
+            ]);
+
+            return $usuario;
+        });
+
+        $token = $usuario->createToken('auth_token')->plainTextToken;
+        $usuario->forceFill(['ultimo_ingreso' => now()])->saveQuietly();
+
+        return response()->json([
+            'message' => self::t('Listo, ya tienes tu cuenta de comprador.', 'Done, your buyer account is ready.'),
+            'token' => $token,
+            'user' => $this->datosSesion($usuario),
+        ], 201);
+    }
+
+    /** Lo que el frontend guarda de la persona al iniciar sesion */
+    private function datosSesion(User $user): array
+    {
+        return [
+            'id' => $user->id,
+            'nombre' => $user->nombre,
+            'email' => $user->email,
+            'rol' => $user->rol,
+            'notificar_plagas' => $user->notificar_plagas,
+            'notificar_stock' => $user->notificar_stock,
+            'telefono' => $user->telefono,
+            'entidad_verificadora' => $user->entidad_verificadora,
+            'acreditacion' => $user->acreditacion,
+            // contraseña temporal puesta por el administrador: el frontend
+            // lo manda directo a crear la suya
+            'debe_cambiar_password' => (bool) $user->debe_cambiar_password,
+            // el comprador ve su panel en el idioma de su cuenta, aunque entre desde otro equipo
+            'idioma' => $user->rol === 'comprador' ? ($user->comprador?->idioma ?: 'es') : null,
+        ];
     }
 
     /**
@@ -139,25 +304,25 @@ class AuthController extends Controller
         // string vacio/null, asi que se corta antes.
         if (! $user || ! $user->password || ! Hash::check($request->password, $user->password)) {
             return response()->json([
-                'message' => 'Credenciales incorrectas.',
+                'message' => self::t('Credenciales incorrectas.', 'Wrong email or password.'),
             ], 401);
         }
 
         if ($user->estado === 'pendiente') {
             return response()->json([
-                'message' => 'Tu cuenta todavía no fue aprobada por un administrador.',
+                'message' => self::t('Tu solicitud todavía está en revisión. Cuando el administrador la acepte te llegará un correo.', 'Your request is still under review. You will get an email once the administrator accepts it.'),
             ], 403);
         }
 
         if ($user->estado === 'rechazado') {
             return response()->json([
-                'message' => 'Tu cuenta fue rechazada. Contacta al administrador.',
+                'message' => self::t('Tu cuenta fue rechazada. Contacta al administrador.', 'Your account was rejected. Please contact the administrator.'),
             ], 403);
         }
 
         if ($user->estado === 'desactivado') {
             return response()->json([
-                'message' => 'Tu cuenta fue desactivada por un administrador.',
+                'message' => self::t('Tu cuenta fue desactivada por un administrador.', 'Your account was deactivated by an administrator.'),
             ], 403);
         }
 
@@ -168,20 +333,7 @@ class AuthController extends Controller
         return response()->json([
             'message' => 'Sesion iniciada correctamente.',
             'token' => $token,
-            'user' => [
-                'id' => $user->id,
-                'nombre' => $user->nombre,
-                'email' => $user->email,
-                'rol' => $user->rol,
-                'notificar_plagas' => $user->notificar_plagas,
-                'notificar_stock' => $user->notificar_stock,
-                'telefono' => $user->telefono,
-                'entidad_verificadora' => $user->entidad_verificadora,
-                'acreditacion' => $user->acreditacion,
-                // contraseña temporal puesta por el administrador: el frontend
-                // lo manda directo a crear la suya
-                'debe_cambiar_password' => (bool) $user->debe_cambiar_password,
-            ],
+            'user' => $this->datosSesion($user),
         ]);
     }
 
@@ -243,6 +395,9 @@ class AuthController extends Controller
             'telefono' => ['nullable', 'string', 'max:20', 'regex:/^\+?[0-9][0-9 \-]{5,18}[0-9]$/'],
             'entidad_verificadora' => 'nullable|string|max:150',
             'acreditacion' => 'nullable|string|max:100',
+            'empresa' => 'nullable|string|max:150',
+            'pais' => 'nullable|string|max:80',
+            'ciudad' => 'nullable|string|max:120',
         ], [
             'telefono.regex' => 'Escribe un celular válido: solo números, por ejemplo 71234567.',
             'email.unique' => 'Ese correo ya lo usa otra cuenta.',
@@ -269,6 +424,18 @@ class AuthController extends Controller
         }
 
         $usuario->update($datos);
+
+        // El comprador: empresa, pais y ciudad (solo los que mande; el pais
+        // no se puede dejar vacio)
+        if ($usuario->rol === 'comprador') {
+            $datosComprador = array_intersect_key($request->all(), array_flip(['empresa', 'pais', 'ciudad']));
+            if (array_key_exists('pais', $datosComprador) && blank($datosComprador['pais'])) {
+                unset($datosComprador['pais']);
+            }
+            if ($datosComprador) {
+                Comprador::updateOrCreate(['usuario_id' => $usuario->id], $datosComprador);
+            }
+        }
 
         // El productor tiene el celular tambien en su registro de productor
         // (es el que se usa para contactarlo): se mantienen iguales.

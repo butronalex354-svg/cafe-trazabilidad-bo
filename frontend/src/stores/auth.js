@@ -57,16 +57,35 @@ export const useAuthStore = defineStore('auth', {
       return data.message
     },
 
+    // Solicitud de trabajo (productor o verificador): queda pendiente hasta
+    // que el Administrador la acepta, asi que no entrega token.
+    async solicitarTrabajo (datos) {
+      const { data } = await api.post('/register', datos)
+      return data.message
+    },
+
+    // El comprador entra al momento: el registro ya devuelve su token
+    async registrarComprador (datos) {
+      const { data } = await api.post('/register', { ...datos, tipo: 'comprador' })
+      this.token = data.token
+      this.user = data.user
+      setAuth(data.token, data.user, true)
+      return data
+    },
+
     async cargarResumen () {
       const { data } = await api.get('/me/resumen')
       this.resumenCuenta = data
-      this.guardarUsuario(data.user)
+      // el comprador trae también el idioma de su cuenta
+      this.guardarUsuario(data.user && data.trabajo?.idioma ? { ...data.user, idioma: data.trabajo.idioma } : data.user)
       return data
     },
 
     // Datos frescos de la cuenta (por ejemplo desde el panel de Ajustes)
     guardarUsuario (user) {
       if (!user) return
+      // si los datos nuevos no traen el idioma, se conserva el que había
+      if (user.idioma === undefined && this.user?.id === user.id && this.user?.idioma) user = { ...user, idioma: this.user.idioma }
       this.user = user
       updateStoredUser(user)
     },

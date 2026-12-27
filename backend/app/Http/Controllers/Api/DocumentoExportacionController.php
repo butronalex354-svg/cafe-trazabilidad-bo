@@ -179,7 +179,8 @@ class DocumentoExportacionController extends Controller
         return $this->enviar($documento);
     }
 
-    private function enviar(DocumentoExportacion $documento)
+    // Tambien lo usa "Mis compras" del comprador (CompradorController)
+    public function enviar(DocumentoExportacion $documento)
     {
         if (! Storage::disk('public')->exists($documento->archivo)) {
             return response()->json(['message' => 'El archivo ya no está en el servidor.'], 404);

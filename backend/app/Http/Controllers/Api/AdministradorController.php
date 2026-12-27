@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Alerta;
 use App\Models\Auditoria;
+use App\Models\Comprador;
 use App\Models\Cosecha;
 use App\Models\Envio;
 use App\Models\Exportacion;
@@ -17,6 +18,7 @@ use App\Models\Verificacion;
 use App\Models\SolicitudPassword;
 use App\Services\Rutas\EstimadorLlegada;
 use App\Support\AuditoriaLegible;
+use App\Support\AvisosComprador;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -49,7 +51,7 @@ class AdministradorController extends Controller
         tags: ['Administrador'],
         security: [['sanctum' => []]],
         parameters: [
-            new OA\Parameter(name: 'rol', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['productor', 'verificador', 'administrador'])),
+            new OA\Parameter(name: 'rol', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['productor', 'verificador', 'administrador', 'comprador'])),
             new OA\Parameter(name: 'estado', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['pendiente', 'aprobado', 'rechazado', 'desactivado'])),
         ],
         responses: [new OA\Response(response: 200, description: 'Listado de usuarios'), new OA\Response(response: 403, description: 'No es Administrador')]
@@ -58,7 +60,7 @@ class AdministradorController extends Controller
     {
         $this->verificarAdministrador($request);
 
-        $query = User::with('productor')->orderByDesc('created_at');
+        $query = User::with(['productor', 'comprador'])->orderByDesc('created_at');
 
         if ($request->filled('rol')) {
             $query->where('rol', $request->input('rol'));
@@ -91,10 +93,22 @@ class AdministradorController extends Controller
         $this->verificarAdministrador($request);
 
         $usuario = User::findOrFail($id);
+        $eraSolicitud = $usuario->estado === 'pendiente';
         $usuario->estado = 'aprobado';
         $usuario->save();
 
         Auditoria::registrar($request->user()->id, $usuario->id, 'aprobar_usuario', "Aprobó la cuenta de {$usuario->nombre} ({$usuario->email}).");
+
+        // La persona que pidio trabajo se entera por correo de que ya puede entrar
+        if ($eraSolicitud) {
+            $trabajo = $usuario->rol === 'verificador' ? 'Verificador de calidad' : 'Productor';
+            AvisosComprador::aUnaPersona(
+                $usuario->email,
+                'Aceptaron tu solicitud de trabajo',
+                "Hola {$usuario->nombre}: el administrador aceptó tu solicitud como {$trabajo}. Ya puedes entrar con tu correo y tu contraseña.",
+                '/login'
+            );
+        }
 
         return response()->json(['message' => 'Cuenta aprobada.', 'usuario' => $usuario]);
     }
@@ -115,10 +129,20 @@ class AdministradorController extends Controller
         $this->verificarAdministrador($request);
 
         $usuario = User::findOrFail($id);
+        $eraSolicitud = $usuario->estado === 'pendiente';
         $usuario->estado = 'rechazado';
         $usuario->save();
 
         Auditoria::registrar($request->user()->id, $usuario->id, 'rechazar_usuario', "Rechazó la cuenta de {$usuario->nombre} ({$usuario->email}).");
+
+        if ($eraSolicitud) {
+            AvisosComprador::aUnaPersona(
+                $usuario->email,
+                'Tu solicitud de trabajo no fue aceptada',
+                "Hola {$usuario->nombre}: por ahora el administrador no aceptó tu solicitud. Si crees que es un error, escríbele a la cooperativa.",
+                '/'
+            );
+        }
 
         return response()->json(['message' => 'Cuenta rechazada.', 'usuario' => $usuario]);
     }
@@ -414,6 +438,10 @@ class AdministradorController extends Controller
             return response()->json(['message' => 'No puedes cambiar tu propio rol. Pídeselo a otro administrador.'], 422);
         }
 
+        if ($anterior === 'comprador') {
+            return response()->json(['message' => "{$usuario->nombre} es comprador: esa cuenta no cambia de rol. Si también produce o verifica, que cree otra cuenta."], 422);
+        }
+
         if ($anterior === $nuevo) {
             return response()->json(['message' => "{$usuario->nombre} ya es {$nombres[$nuevo]}."], 422);
         }
@@ -463,6 +491,13 @@ class AdministradorController extends Controller
             }
         }
 
+        if ($usuario->comprador) {
+            $compras = $usuario->comprador->exportaciones()->count();
+            if ($compras > 0) {
+                $partes[] = 'compró ' . $cantidad($compras, 'lote', 'lotes') . ' (lo sigue en "Mis compras")';
+            }
+        }
+
         $verificaciones = Verificacion::where('verificador_id', $usuario->id)->count();
         if ($verificaciones > 0) {
             $partes[] = 'revisó ' . $cantidad($verificaciones, 'solicitud de verificación', 'solicitudes de verificación');
@@ -505,6 +540,7 @@ class AdministradorController extends Controller
         return response()->json([
             'cuentas_pendientes' => User::where('estado', 'pendiente')->count(),
             'productores_aprobados' => User::where('rol', 'productor')->where('estado', 'aprobado')->count(),
+            'compradores' => User::where('rol', 'comprador')->where('estado', 'aprobado')->count(),
             'total_parcelas' => Parcela::count(),
             'total_lotes' => Cosecha::count(),
             'lotes_por_estado' => Inventario::selectRaw('estado, count(*) as total')
@@ -531,7 +567,7 @@ class AdministradorController extends Controller
             new OA\Parameter(name: 'buscar', in: 'query', required: false, schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'desde', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')),
             new OA\Parameter(name: 'hasta', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')),
-            new OA\Parameter(name: 'tipo', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['cuentas', 'lotes', 'procesamiento', 'verificacion', 'exportacion', 'respaldos'])),
+            new OA\Parameter(name: 'tipo', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['cuentas', 'lotes', 'procesamiento', 'verificacion', 'exportacion', 'compras', 'respaldos'])),
             new OA\Parameter(name: 'pagina', in: 'query', required: false, schema: new OA\Schema(type: 'integer', minimum: 1)),
         ],
         responses: [new OA\Response(response: 200, description: '{ registros, total, pagina, hay_mas }'), new OA\Response(response: 403, description: 'No es Administrador')]
@@ -618,6 +654,12 @@ class AdministradorController extends Controller
                 $q->where('estado', '!=', 'exportado');
             })
             ->with(['parcela.productor', 'verificacion', 'inventario'])
+            // cuantos compradores lo estan pidiendo
+            ->withCount([
+                'pedidos as pedidos_abiertos' => fn ($q) => $q->where('tipo', 'compra')->whereIn('estado', \App\Models\PedidoCompra::ABIERTOS),
+                // ya aceptaron la oferta: falta venderles
+                'pedidos as ofertas_aceptadas' => fn ($q) => $q->where('estado', 'aceptado'),
+            ])
             ->orderByDesc('id')
             ->get();
 
@@ -636,11 +678,12 @@ class AdministradorController extends Controller
         security: [['sanctum' => []]],
         parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'), description: 'ID de la cosecha (lote)')],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
-            required: ['pais_destino', 'ciudad_destino', 'comprador', 'medio_transporte'],
+            required: ['pais_destino', 'ciudad_destino', 'medio_transporte'],
             properties: [
                 new OA\Property(property: 'pais_destino', type: 'string', example: 'Alemania'),
                 new OA\Property(property: 'ciudad_destino', type: 'string', example: 'Hamburgo'),
-                new OA\Property(property: 'comprador', type: 'string', description: 'No se muestra en la página pública del QR'),
+                new OA\Property(property: 'comprador', type: 'string', description: 'No se muestra en la página pública del QR (si se elige comprador_id, sale de su cuenta)'),
+                new OA\Property(property: 'comprador_id', type: 'integer', nullable: true, description: 'Cuenta del comprador: lo ve en "Mis compras"'),
                 new OA\Property(property: 'medio_transporte', type: 'string', enum: ['camion', 'barco'], description: 'camion: por tierra hasta el destino; barco: en camión hasta el puerto y de ahí por mar'),
                 new OA\Property(property: 'puerto_embarque', type: 'string', enum: ['arica', 'iquique', 'ilo', 'matarani'], nullable: true, description: 'Solo en barco (Arica si no se indica)'),
                 new OA\Property(property: 'numero_guia', type: 'string', nullable: true, description: 'Número de contenedor'),
@@ -676,7 +719,8 @@ class AdministradorController extends Controller
         $validator = Validator::make($request->all(), [
             'pais_destino' => 'required|string|max:80',
             'ciudad_destino' => 'required|string|max:120',
-            'comprador' => 'required|string|max:150',
+            'comprador' => 'required_without:comprador_id|nullable|string|max:150',
+            'comprador_id' => 'nullable|integer|exists:comprador,id',
             // Bolivia no tiene mar: o va en camion hasta el destino, o en camion
             // hasta un puerto y de ahi en barco. (Avion ya no: casi no se usa para cafe.)
             'medio_transporte' => 'required|in:camion,barco',
@@ -690,7 +734,8 @@ class AdministradorController extends Controller
         ], [
             'pais_destino.required' => 'Indica el país de destino.',
             'ciudad_destino.required' => 'Indica la ciudad o puerto de destino.',
-            'comprador.required' => 'Indica quién compra el lote.',
+            'comprador.required_without' => 'Indica quién compra el lote.',
+            'comprador_id.exists' => 'Ese comprador no existe.',
             'medio_transporte.required' => 'Elige el medio de transporte.',
             'medio_transporte.in' => 'El transporte puede ser en camión (por tierra) o en barco (en camión hasta el puerto y luego por mar).',
             'enlace_seguimiento.url' => 'El enlace de seguimiento tiene que ser una dirección web (https://...).',
@@ -703,7 +748,11 @@ class AdministradorController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($cosecha, $request) {
+        // Si compra alguien con cuenta, su nombre (o su empresa) sale de ahi
+        $cuentaComprador = $request->filled('comprador_id') ? Comprador::with('usuario')->find($request->comprador_id) : null;
+        $nombreComprador = $request->input('comprador') ?: $cuentaComprador?->nombreParaMostrar();
+
+        DB::transaction(function () use ($cosecha, $request, $cuentaComprador, $nombreComprador) {
             $cosecha->inventario->update([
                 'estado' => 'exportado',
                 'cantidad_disponible' => 0,
@@ -713,14 +762,19 @@ class AdministradorController extends Controller
                 ? config('rutas.puertos.' . ($request->input('puerto_embarque') ?: 'arica'))
                 : null;
             Exportacion::updateOrCreate(['cosecha_id' => $cosecha->id], $request->only([
-                'pais_destino', 'ciudad_destino', 'comprador', 'medio_transporte',
+                'pais_destino', 'ciudad_destino', 'medio_transporte',
                 'numero_guia', 'enlace_seguimiento', 'lat_destino', 'lng_destino', 'precio_productor_bs',
             ]) + [
+                'comprador' => $nombreComprador,
+                'comprador_id' => $cuentaComprador?->id,
                 'mostrar_precio' => $request->boolean('mostrar_precio', true),
                 'puerto_embarque' => $puerto['nombre'] ?? null,
                 'lat_puerto' => $puerto['lat'] ?? null,
                 'lng_puerto' => $puerto['lng'] ?? null,
             ]);
+
+            // Su pedido queda "vendido" y los de otros compradores se cierran
+            PedidoCompraController::alVender($cosecha->id, $cuentaComprador?->id, $request->user()->id);
         });
 
         $transporte = ['camion' => 'Camión', 'barco' => 'Camión y barco'][$request->medio_transporte];
@@ -730,7 +784,7 @@ class AdministradorController extends Controller
             ['lote' => $cosecha->codigo_trazabilidad, 'valores' => array_values(array_filter([
                 ['campo' => 'País de destino', 'valor' => $request->pais_destino],
                 ['campo' => 'Ciudad o puerto', 'valor' => $request->ciudad_destino],
-                ['campo' => 'Comprador', 'valor' => $request->comprador],
+                ['campo' => 'Comprador', 'valor' => $nombreComprador . ($cuentaComprador ? ' (con cuenta en el sistema)' : '')],
                 ['campo' => 'Transporte', 'valor' => $transporte],
                 $puertoElegido ? ['campo' => 'Puerto de embarque', 'valor' => $puertoElegido] : null,
                 $request->numero_guia ? ['campo' => 'Número de contenedor', 'valor' => $request->numero_guia] : null,
@@ -765,7 +819,7 @@ class AdministradorController extends Controller
             })
             ->with([
                 'parcela.productor',
-                'exportacion',
+                'exportacion.cuentaComprador.usuario:id,nombre,email',
                 'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id'),
                 'documentos' => fn ($q) => $q->orderBy('id'),
             ])
@@ -895,7 +949,7 @@ class AdministradorController extends Controller
     {
         $this->verificarAdministrador($request);
 
-        $query = Reclamo::with('cosecha:id,codigo_trazabilidad,variedad_cafe')
+        $query = Reclamo::with(['cosecha:id,codigo_trazabilidad,variedad_cafe', 'comprador.usuario:id,nombre,email'])
             ->orderByDesc('created_at');
 
         if ($request->filled('estado')) {
@@ -910,24 +964,51 @@ class AdministradorController extends Controller
      */
     #[OA\Put(
         path: '/administrador/reclamos/{id}/atender',
-        summary: 'Marca un reclamo como atendido',
+        summary: 'Marca un reclamo como atendido (con la respuesta para el comprador, si tiene cuenta)',
         tags: ['Administrador'],
         security: [['sanctum' => []]],
         parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        requestBody: new OA\RequestBody(required: false, content: new OA\JsonContent(
+            properties: [new OA\Property(property: 'respuesta', type: 'string', nullable: true, example: 'Te reponemos los sacos dañados en el próximo envío.')]
+        )),
         responses: [new OA\Response(response: 200, description: 'Reclamo actualizado'), new OA\Response(response: 403, description: 'No es Administrador')]
     )]
     public function atenderReclamo(Request $request, int $id)
     {
         $this->verificarAdministrador($request);
 
-        $reclamo = Reclamo::findOrFail($id);
-        $reclamo->update(['estado' => 'atendido']);
+        $validator = Validator::make($request->all(), ['respuesta' => 'nullable|string|max:1000'], [
+            'respuesta.max' => 'La respuesta puede tener hasta 1000 letras.',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
 
-        Auditoria::registrar($request->user()->id, null, 'atender_reclamo',
+        $reclamo = Reclamo::with(['cosecha', 'comprador.usuario'])->findOrFail($id);
+        $reclamo->update([
+            'estado' => 'atendido',
+            'respuesta' => $request->input('respuesta') ?: $reclamo->respuesta,
+            'atendido_el' => now(),
+        ]);
+
+        Auditoria::registrar($request->user()->id, $reclamo->comprador?->usuario_id, 'atender_reclamo',
             "Marcó como atendido el reclamo #{$reclamo->id} del lote {$reclamo->cosecha->codigo_trazabilidad}.",
-            ['lote' => $reclamo->cosecha->codigo_trazabilidad]);
+            ['lote' => $reclamo->cosecha->codigo_trazabilidad, 'valores' => $reclamo->respuesta ? [['campo' => 'Respuesta', 'valor' => $reclamo->respuesta]] : []]);
 
-        return response()->json(['message' => 'Reclamo marcado como atendido.', 'reclamo' => $reclamo->fresh()]);
+        // Si lo hizo un comprador con cuenta, le llega la respuesta por correo
+        if ($reclamo->comprador && $reclamo->respuesta) {
+            AvisosComprador::enviar($reclamo->comprador, 'reclamo_respondido', [
+                'lote' => $reclamo->cosecha->codigo_trazabilidad,
+                'respuesta' => $reclamo->respuesta,
+            ]);
+        }
+
+        return response()->json([
+            'message' => $reclamo->comprador && $reclamo->respuesta
+                ? 'Reclamo atendido. Al comprador le llega tu respuesta.'
+                : 'Reclamo marcado como atendido.',
+            'reclamo' => $reclamo->fresh(['cosecha:id,codigo_trazabilidad,variedad_cafe', 'comprador.usuario:id,nombre,email']),
+        ]);
     }
 
     /**

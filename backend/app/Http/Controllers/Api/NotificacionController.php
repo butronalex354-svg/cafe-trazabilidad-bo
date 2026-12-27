@@ -5,11 +5,16 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Alerta;
 use App\Models\Auditoria;
+use App\Models\AvisoCafeLote;
 use App\Models\Cosecha;
+use App\Models\Envio;
+use App\Models\Exportacion;
+use App\Models\PedidoCompra;
 use App\Models\Reclamo;
 use App\Models\SolicitudPassword;
 use App\Models\User;
 use App\Models\Verificacion;
+use App\Support\AvisosComprador;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -20,10 +25,14 @@ use OpenApi\Attributes as OA;
  * pendiente según su rol, con datos reales de la base (no son mensajes
  * guardados aparte: cuando se resuelve lo pendiente, el aviso desaparece).
  *  - Productor: alertas sin leer (plagas, stock, suelo; respeta sus
- *    preferencias) y lo que el verificador decidió de sus lotes.
+ *    preferencias), lo que el verificador decidió de sus lotes, los
+ *    compradores que se interesaron y cómo les llegó su café.
  *  - Verificador: lotes que esperan su revisión.
  *  - Administrador: cuentas por aprobar, pedidos de contraseña nueva,
- *    reclamos, lotes listos para exportar y la copia de seguridad atrasada.
+ *    pedidos de compradores, reclamos, lotes listos para exportar y la
+ *    copia de seguridad atrasada.
+ *  - Comprador (en su idioma): respuestas y ofertas, muestras, como va el
+ *    envio de lo que compro, reclamos respondidos y cafe nuevo como el que busca.
  */
 class NotificacionController extends Controller
 {
@@ -44,6 +53,7 @@ class NotificacionController extends Controller
             'productor' => $this->delProductor($usuario),
             'verificador' => $this->delVerificador(),
             'administrador' => $this->delAdministrador(),
+            'comprador' => $this->delComprador($usuario),
             default => collect(),
         };
 
@@ -104,7 +114,47 @@ class NotificacionController extends Controller
                 'ruta' => '/productor/historial',
             ]);
 
-        return $alertas->concat($resueltas);
+        // Compradores que pidieron su cafe (o una muestra) en las ultimas 2 semanas, por lote
+        $interes = PedidoCompra::where('created_at', '>=', now()->subDays(14))
+            ->whereHas('cosecha.parcela', fn ($q) => $q->where('productor_id', $productor->id))
+            ->with('cosecha:id,codigo_trazabilidad')
+            ->get()
+            ->groupBy('cosecha_id')
+            ->map(function (Collection $pedidos) {
+                $compras = $pedidos->where('tipo', '!=', 'muestra')->count();
+                $muestras = $pedidos->where('tipo', 'muestra')->count();
+                $partes = array_filter([
+                    $compras ? ($compras === 1 ? '1 comprador pidió' : "{$compras} compradores pidieron") . ' tu café' : null,
+                    $muestras ? ($muestras === 1 ? '1 pidió una muestra' : "{$muestras} pidieron muestras") : null,
+                ]);
+
+                return [
+                    'tipo' => 'interes_comprador',
+                    'icono' => 'storefront',
+                    'titulo' => 'Compradores interesados en tu lote',
+                    'texto' => "Lote {$pedidos->first()->cosecha?->codigo_trazabilidad}: " . implode(' y ', $partes) . '.',
+                    'fecha' => $this->fecha($pedidos->max('created_at')),
+                    'ruta' => '/productor?seccion=compradores',
+                ];
+            })
+            ->values();
+
+        // Como le llego su cafe al comprador
+        $llegadas = Exportacion::where('recibido_el', '>=', now()->subDays(14))
+            ->whereHas('cosecha.parcela', fn ($q) => $q->where('productor_id', $productor->id))
+            ->with('cosecha:id,codigo_trazabilidad')
+            ->get()
+            ->map(fn (Exportacion $x) => [
+                'tipo' => 'cafe_recibido',
+                'icono' => $x->llegada === 'bien' ? 'sentiment_satisfied' : 'report_problem',
+                'titulo' => 'Tu café llegó' . ($x->ciudad_destino ? " a {$x->ciudad_destino}" : ''),
+                'texto' => "Lote {$x->cosecha?->codigo_trazabilidad}: el comprador dijo que llegó " . ($x->llegada === 'bien' ? 'bien' : 'con problemas')
+                    . ($x->puntaje_comprador !== null ? ' y le dio ' . rtrim(rtrim(number_format($x->puntaje_comprador, 2, ',', '.'), '0'), ',') . ' puntos' : '') . '.',
+                'fecha' => $this->fecha($x->recibido_el),
+                'ruta' => '/productor?seccion=compradores',
+            ]);
+
+        return $alertas->concat($resueltas)->concat($interes)->concat($llegadas);
     }
 
     private function delVerificador(): Collection
@@ -133,8 +183,8 @@ class NotificacionController extends Controller
             ->map(fn (User $u) => [
                 'tipo' => 'cuenta_pendiente',
                 'icono' => 'person_add',
-                'titulo' => 'Cuenta nueva por aprobar',
-                'texto' => "{$u->nombre} ({$u->email}) se registró y espera tu aprobación.",
+                'titulo' => 'Solicitud de trabajo',
+                'texto' => "{$u->nombre} ({$u->email}) quiere trabajar como " . ($u->rol === 'verificador' ? 'Verificador de calidad' : 'Productor') . ' y espera tu respuesta.',
                 'fecha' => $this->fecha($u->created_at),
                 'ruta' => '/administrador',
             ]);
@@ -154,6 +204,39 @@ class NotificacionController extends Controller
                 'fecha' => $this->fecha($s->created_at),
                 'ruta' => '/administrador',
             ]);
+
+        // Pedidos y muestras de los compradores sin contestar, y ofertas aceptadas
+        $pedidos = PedidoCompra::whereIn('estado', ['pendiente', 'aceptado'])
+            ->with(['cosecha:id,codigo_trazabilidad', 'comprador.usuario:id,nombre'])
+            ->orderByDesc('created_at')
+            ->limit(20)
+            ->get()
+            ->map(function (PedidoCompra $p) {
+                $quien = $p->comprador?->nombreParaMostrar() ?? 'Un comprador';
+                $lote = $p->cosecha?->codigo_trazabilidad;
+                if ($p->estado === 'aceptado') {
+                    return [
+                        'tipo' => 'oferta_aceptada',
+                        'icono' => 'handshake',
+                        'titulo' => 'Aceptaron tu oferta: véndele el lote',
+                        'texto' => "{$quien} aceptó la oferta por el lote {$lote} (" . AvisosComprador::precio($p) . '). Usa "Venderle".',
+                        'fecha' => $this->fecha($p->aceptado_el ?? $p->updated_at),
+                        'ruta' => '/administrador/pedidos',
+                    ];
+                }
+
+                return [
+                    'tipo' => $p->esMuestra() ? 'pedido_muestra' : 'pedido_compra',
+                    'icono' => $p->esMuestra() ? 'science' : 'shopping_bag',
+                    'titulo' => $p->esMuestra() ? 'Un comprador pide una muestra' : 'Un comprador quiere tu café',
+                    'texto' => $p->esMuestra()
+                        ? "{$quien} pidió una muestra del lote {$lote}. Mándasela o contéstale."
+                        : "{$quien} pidió el lote {$lote}"
+                            . ($p->cantidad_qq ? ' (' . rtrim(rtrim(number_format($p->cantidad_qq, 2, ',', '.'), '0'), ',') . ' qq)' : '') . '. Contéstale.',
+                    'fecha' => $this->fecha($p->created_at),
+                    'ruta' => '/administrador/pedidos',
+                ];
+            });
 
         $reclamos = Reclamo::where('estado', 'pendiente')
             ->with('cosecha:id,codigo_trazabilidad')
@@ -200,7 +283,117 @@ class NotificacionController extends Controller
             ]);
         }
 
-        return $cuentas->concat($contrasenas)->concat($reclamos)->concat($paraExportar)->concat($copia);
+        return $cuentas->concat($contrasenas)->concat($pedidos)->concat($reclamos)->concat($paraExportar)->concat($copia);
+    }
+
+    private function delComprador(User $usuario): Collection
+    {
+        $comprador = $usuario->comprador;
+        if (! $comprador) {
+            return collect();
+        }
+        $idioma = $comprador->idiomaPreferido();
+
+        // Lo que la cooperativa contesto en las ultimas 2 semanas (texto, oferta, muestra, venta)
+        $respuestas = PedidoCompra::where('comprador_id', $comprador->id)
+            ->whereIn('estado', ['respondido', 'ofertado', 'vendido', 'enviada', 'cerrado'])
+            ->where('respondido_el', '>=', now()->subDays(14))
+            ->with('cosecha:id,codigo_trazabilidad')
+            ->orderByDesc('respondido_el')
+            ->limit(15)
+            ->get()
+            ->map(function (PedidoCompra $p) use ($idioma) {
+                $clave = match ($p->estado) {
+                    'ofertado' => 'ofertado',
+                    'vendido' => 'vendido',
+                    'enviada' => 'muestra_enviada',
+                    'cerrado' => $p->esMuestra() ? 'muestra_cerrada' : 'cerrado',
+                    default => 'respondido',
+                };
+                [$titulo, $texto, $ruta] = AvisosComprador::texto($clave, $idioma, [
+                    'lote' => $p->cosecha?->codigo_trazabilidad,
+                    'respuesta' => $p->respuesta,
+                    'precio' => AvisosComprador::precio($p, $idioma),
+                ]);
+
+                return [
+                    'tipo' => 'pedido_' . $p->estado,
+                    'icono' => [
+                        'respondido' => 'mark_chat_read', 'ofertado' => 'request_quote', 'vendido' => 'verified',
+                        'enviada' => 'local_post_office', 'cerrado' => 'block',
+                    ][$p->estado],
+                    'titulo' => $titulo,
+                    'texto' => $texto,
+                    'fecha' => $this->fecha($p->respondido_el),
+                    'ruta' => $ruta,
+                ];
+            });
+
+        // Como va el envio de lo que compro (ultimas 2 semanas)
+        $envios = Envio::whereHas('cosecha.exportacion', fn ($q) => $q->where('comprador_id', $comprador->id))
+            ->where('created_at', '>=', now()->subDays(14))
+            ->with('cosecha:id,codigo_trazabilidad')
+            ->orderByDesc('created_at')
+            ->limit(15)
+            ->get()
+            ->map(function (Envio $e) use ($idioma) {
+                [$titulo, $texto, $ruta] = AvisosComprador::texto('envio_' . $e->estado, $idioma, [
+                    'lote' => $e->cosecha?->codigo_trazabilidad,
+                    'lugar' => ($e->lugar ? " · {$e->lugar}" : '') . ($e->nota ? " · {$e->nota}" : ''),
+                ]);
+
+                return [
+                    'tipo' => 'envio_' . $e->estado,
+                    'icono' => ['listo_transporte' => 'inventory', 'en_transito' => 'local_shipping', 'en_aduana' => 'gavel', 'entregado' => 'where_to_vote'][$e->estado] ?? 'local_shipping',
+                    'titulo' => $titulo,
+                    'texto' => $texto,
+                    'fecha' => $this->fecha($e->created_at),
+                    'ruta' => $ruta,
+                ];
+            });
+
+        // Reclamos que la cooperativa respondio
+        $reclamos = Reclamo::where('comprador_id', $comprador->id)
+            ->where('estado', 'atendido')
+            ->whereNotNull('respuesta')
+            ->where('atendido_el', '>=', now()->subDays(14))
+            ->with('cosecha:id,codigo_trazabilidad')
+            ->orderByDesc('atendido_el')
+            ->limit(10)
+            ->get()
+            ->map(function (Reclamo $r) use ($idioma) {
+                [$titulo, $texto, $ruta] = AvisosComprador::texto('reclamo_respondido', $idioma, [
+                    'lote' => $r->cosecha?->codigo_trazabilidad,
+                    'respuesta' => $r->respuesta,
+                ]);
+
+                return ['tipo' => 'reclamo_respondido', 'icono' => 'support_agent', 'titulo' => $titulo, 'texto' => $texto, 'fecha' => $this->fecha($r->atendido_el), 'ruta' => $ruta];
+            });
+
+        // Cafe nuevo como el que busca ("Avisame cuando haya cafe asi")
+        $cafeNuevo = AvisoCafeLote::whereHas('aviso', fn ($q) => $q->where('comprador_id', $comprador->id))
+            ->where('created_at', '>=', now()->subDays(14))
+            ->with(['cosecha.parcela', 'cosecha.controlesCalidad'])
+            ->orderByDesc('created_at')
+            ->limit(10)
+            ->get()
+            ->unique('cosecha_id')
+            ->filter(fn (AvisoCafeLote $a) => $a->cosecha)
+            ->map(function (AvisoCafeLote $a) use ($idioma) {
+                [$titulo, $texto] = AvisosComprador::texto('cafe_nuevo', $idioma, AvisosComprador::datosLote($a->cosecha));
+
+                return [
+                    'tipo' => 'cafe_nuevo',
+                    'icono' => 'notifications_active',
+                    'titulo' => $titulo,
+                    'texto' => $texto,
+                    'fecha' => $this->fecha($a->created_at),
+                    'ruta' => '/trazabilidad/' . $a->cosecha->codigo_trazabilidad,
+                ];
+            })
+            ->values();
+
+        return $respuestas->concat($envios)->concat($reclamos)->concat($cafeNuevo);
     }
 
     /** Fecha con zona (ISO) para ordenar y mostrar en hora de Bolivia */

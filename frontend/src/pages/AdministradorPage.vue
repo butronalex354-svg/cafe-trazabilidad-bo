@@ -10,7 +10,7 @@
           <q-card-section>
             <div class="stat-icono"><q-icon name="person_add" color="white" size="20px" /></div>
             <div class="stat-numero">{{ admin.reportes?.cuentas_pendientes ?? '—' }}</div>
-            <div class="stat-label">Cuentas pendientes</div>
+            <div class="stat-label">Solicitudes de trabajo</div>
           </q-card-section>
         </q-card>
       </div>
@@ -44,7 +44,7 @@
     </div>
 
     <div class="row q-col-gutter-md q-mb-md items-stretch">
-      <div class="col-4 col-sm-4">
+      <div class="col-6 col-sm-3">
         <q-card flat bordered class="stat-card full-height">
           <q-card-section>
             <div class="stat-icono"><q-icon name="local_cafe" color="white" size="20px" /></div>
@@ -53,7 +53,7 @@
           </q-card-section>
         </q-card>
       </div>
-      <div class="col-4 col-sm-4">
+      <div class="col-6 col-sm-3">
         <q-card flat bordered class="stat-card full-height">
           <q-card-section>
             <div class="stat-icono"><q-icon name="task_alt" color="white" size="20px" /></div>
@@ -62,7 +62,7 @@
           </q-card-section>
         </q-card>
       </div>
-      <div class="col-4 col-sm-4">
+      <div class="col-6 col-sm-3">
         <q-card flat bordered class="stat-card full-height">
           <q-card-section>
             <div class="stat-icono"><q-icon name="local_shipping" color="white" size="20px" /></div>
@@ -71,28 +71,49 @@
           </q-card-section>
         </q-card>
       </div>
+      <div class="col-6 col-sm-3">
+        <q-card flat bordered class="stat-card full-height cursor-pointer" @click="$router.push('/administrador/pedidos')">
+          <q-card-section>
+            <div class="stat-icono"><q-icon name="storefront" color="white" size="20px" /></div>
+            <div class="stat-numero">{{ admin.reportes?.compradores ?? '—' }}</div>
+            <div class="stat-label">Compradores con cuenta</div>
+          </q-card-section>
+        </q-card>
+      </div>
     </div>
 
-    <!-- Cuentas pendientes de aprobación -->
-    <div class="text-subtitle1 text-brown-9 q-mb-sm">Cuentas pendientes de aprobación</div>
+    <!-- Solicitudes de trabajo: productores y verificadores que pidieron entrar -->
+    <div class="text-subtitle1 text-brown-9">Solicitudes de trabajo</div>
+    <div class="text-caption text-grey-7 q-mb-sm">Quien quiere trabajar como productor o verificador manda su solicitud. Recién cuando la aceptas puede entrar al sistema, y le llega un correo.</div>
     <div v-if="admin.cuentasPendientes.length === 0" class="text-grey-7 q-pa-md text-center caja-tema rounded-borders q-mb-lg">
-      No hay cuentas esperando aprobación.
+      No hay solicitudes esperando tu respuesta.
     </div>
     <q-list v-else bordered separator class="rounded-borders caja-tema q-mb-lg">
-      <q-item v-for="u in admin.cuentasPendientes" :key="u.id">
+      <q-item v-for="u in admin.cuentasPendientes" :key="u.id" class="solicitud">
         <q-item-section avatar>
-          <q-icon name="person" color="amber-8" size="28px" />
+          <q-avatar :color="u.rol === 'verificador' ? 'teal-7' : 'brown-7'" text-color="white" :icon="u.rol === 'verificador' ? 'verified' : 'agriculture'" />
         </q-item-section>
         <q-item-section>
-          <q-item-label>{{ u.nombre }} · {{ etiquetaRol(u.rol) }}</q-item-label>
-          <q-item-label caption>
-            {{ u.email }}
-            <template v-if="u.productor"> · CI {{ u.productor.ci }} · {{ u.productor.telefono }}</template>
+          <q-item-label class="text-weight-medium">
+            {{ u.nombre }}
+            <q-badge :color="u.rol === 'verificador' ? 'teal-7' : 'brown-7'" class="q-ml-xs">
+              Quiere ser {{ u.rol === 'verificador' ? 'verificador de calidad' : 'productor' }}
+            </q-badge>
+          </q-item-label>
+          <q-item-label caption>{{ u.email }}</q-item-label>
+          <q-item-label v-if="u.productor" caption>
+            CI {{ u.productor.ci }} · Tel. {{ u.productor.telefono }}
+            <template v-if="u.productor.direccion"> · {{ u.productor.direccion }}</template>
+          </q-item-label>
+          <q-item-label v-else-if="u.rol === 'verificador'" caption>
+            <template v-if="u.telefono">Tel. {{ u.telefono }}</template>
+            <template v-if="u.acreditacion"> · {{ u.acreditacion }}</template>
+            <template v-if="u.entidad_verificadora"> · {{ u.entidad_verificadora }}</template>
           </q-item-label>
         </q-item-section>
         <q-item-section side>
           <div class="row q-gutter-sm">
-            <q-btn dense unelevated color="positive" icon="check" label="Aprobar" no-caps @click="aprobar(u)" />
+            <q-btn dense unelevated color="positive" icon="check" label="Aceptar" no-caps @click="aprobar(u)" />
             <q-btn dense outline color="negative" icon="close" label="Rechazar" no-caps @click="rechazar(u)" />
           </div>
         </q-item-section>
@@ -128,6 +149,10 @@
         <q-item-section>
           <q-item-label>{{ u.nombre }} · {{ etiquetaRol(u.rol) }}</q-item-label>
           <q-item-label caption>{{ u.email }}</q-item-label>
+          <!-- El comprador: de qué empresa y país es -->
+          <q-item-label v-if="u.rol === 'comprador' && datosComprador(u)" caption class="text-teal-9">
+            <q-icon name="storefront" size="14px" /> {{ datosComprador(u) }}
+          </q-item-label>
           <!-- Si ya creo su propia contraseña (o todavia tiene la temporal que le diste) y cuando entro por ultima vez -->
           <q-item-label caption class="estado-acceso">
             <span v-if="u.pidio_password" class="estado-acceso__item estado-acceso--pidio">
@@ -172,7 +197,8 @@
                     <q-item-section avatar><q-icon name="key" color="brown-8" /></q-item-section>
                     <q-item-section>Contraseña temporal</q-item-section>
                   </q-item>
-                  <q-item clickable v-close-popup @click="cambiarRol(u)">
+                  <!-- El comprador entra a comprar: no pasa a ser productor ni verificador -->
+                  <q-item v-if="u.rol !== 'comprador'" clickable v-close-popup @click="cambiarRol(u)">
                     <q-item-section avatar><q-icon name="manage_accounts" color="brown-8" /></q-item-section>
                     <q-item-section>
                       <q-item-label>Cambiar rol</q-item-label>
@@ -380,7 +406,8 @@ const opcionesRol = [
   { label: 'Todos los roles', value: null },
   { label: 'Productor', value: 'productor' },
   { label: 'Verificador', value: 'verificador' },
-  { label: 'Administrador', value: 'administrador' }
+  { label: 'Administrador', value: 'administrador' },
+  { label: 'Comprador', value: 'comprador' }
 ]
 
 const dialogoCrear = ref(false)
@@ -498,8 +525,13 @@ function formatearIngreso (fecha) {
   return `${f.toLocaleDateString('es-BO')} ${hora}`
 }
 
+function datosComprador (u) {
+  const c = u.comprador || {}
+  return [c.empresa, [c.ciudad, c.pais].filter(Boolean).join(', ')].filter(Boolean).join(' · ')
+}
+
 function etiquetaRol (rol) {
-  return { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador' }[rol] || rol
+  return { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador', comprador: 'Comprador' }[rol] || rol
 }
 
 function etiquetaEstado (estado) {
@@ -517,7 +549,7 @@ function colorEstado (estado) {
 async function aprobar (u) {
   try {
     await admin.aprobarUsuario(u.id)
-    $q.notify({ type: 'positive', message: `Cuenta de ${u.nombre} aprobada.` })
+    $q.notify({ type: 'positive', message: `Aceptaste a ${u.nombre}. Ya puede entrar y le llega un correo.` })
     admin.cargarReportes()
   } catch (err) {
     $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo aprobar la cuenta.' })
@@ -527,7 +559,7 @@ async function aprobar (u) {
 async function rechazar (u) {
   try {
     await admin.rechazarUsuario(u.id)
-    $q.notify({ type: 'warning', message: `Cuenta de ${u.nombre} rechazada.` })
+    $q.notify({ type: 'warning', message: `Rechazaste la solicitud de ${u.nombre}.` })
     admin.cargarReportes()
   } catch (err) {
     $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo rechazar la cuenta.' })

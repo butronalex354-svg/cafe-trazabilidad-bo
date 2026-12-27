@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Api\Concerns\ResuelveProductorAutenticado;
 use App\Http\Controllers\Controller;
+use App\Models\Cosecha;
+use App\Models\PedidoCompra;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use OpenApi\Attributes as OA;
@@ -75,5 +77,58 @@ class ProductorController extends Controller
         ]);
 
         return response()->json($productor->fresh());
+    }
+
+    /**
+     * El interes de los compradores por el cafe del productor: cuantos lo
+     * pidieron, cuantas muestras, de que paises, a donde se fue y como le
+     * llego al comprador (su puntaje y lo que dijo). Sin el nombre ni el
+     * contacto del comprador: eso es de la cooperativa.
+     */
+    #[OA\Get(
+        path: '/productor/compradores',
+        summary: 'Compradores interesados en mis lotes y cómo les llegó el café (sin sus datos privados)',
+        tags: ['Producción'],
+        security: [['sanctum' => []]],
+        responses: [new OA\Response(response: 200, description: 'Un resumen por lote')]
+    )]
+    public function interesCompradores(Request $request)
+    {
+        $productor = $this->productorAutenticado($request);
+
+        $lotes = Cosecha::whereHas('parcela', fn ($q) => $q->where('productor_id', $productor->id))
+            ->where(fn ($q) => $q->whereHas('pedidos')->orWhereHas('exportacion'))
+            ->with(['parcela:id,nombre_parcela', 'exportacion', 'pedidos.comprador:id,pais'])
+            ->orderByDesc('id')
+            ->limit(50)
+            ->get()
+            ->map(function (Cosecha $c) {
+                $compras = $c->pedidos->where('tipo', '!=', 'muestra');
+                $muestras = $c->pedidos->where('tipo', 'muestra');
+                $x = $c->exportacion;
+
+                return [
+                    'id' => $c->id,
+                    'codigo' => $c->codigo_trazabilidad,
+                    'variedad' => $c->variedad_cafe,
+                    'parcela' => $c->parcela?->nombre_parcela,
+                    'pedidos' => $compras->count(),
+                    'pedidos_abiertos' => $compras->whereIn('estado', PedidoCompra::ABIERTOS)->count(),
+                    'muestras' => $muestras->count(),
+                    // lo que los compradores le pusieron a la muestra
+                    'puntajes_muestras' => $muestras->pluck('puntaje_comprador')->filter(fn ($v) => $v !== null)->values(),
+                    'paises' => $c->pedidos->pluck('comprador.pais')->filter()->unique()->values(),
+                    'exportado' => $x ? [
+                        'pais' => $x->pais_destino,
+                        'ciudad' => $x->ciudad_destino,
+                        'recibido_el' => $x->recibido_el?->toIso8601String(),
+                        'llegada' => $x->llegada,
+                        'puntaje_comprador' => $x->puntaje_comprador,
+                        'comentario' => $x->comentario_comprador,
+                    ] : null,
+                ];
+            });
+
+        return response()->json($lotes);
     }
 }

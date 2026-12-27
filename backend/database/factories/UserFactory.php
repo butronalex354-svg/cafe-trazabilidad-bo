@@ -45,6 +45,11 @@ class UserFactory extends Factory
         return $this->state(fn () => ['rol' => 'administrador']);
     }
 
+    public function comprador(): static
+    {
+        return $this->state(fn () => ['rol' => 'comprador']);
+    }
+
     public function pendiente(): static
     {
         return $this->state(fn () => ['estado' => 'pendiente']);

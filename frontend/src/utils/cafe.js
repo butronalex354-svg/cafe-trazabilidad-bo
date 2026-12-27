@@ -71,3 +71,48 @@ export function lugarParcela (p) {
   const partes = [p.comunidad, p.municipio, p.provincia, p.departamento]
   return partes.filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ')
 }
+
+// ---- Ofertas al comprador ----
+
+export const KG_LIBRA = 0.45359237
+
+// Dónde se entrega el café (Incoterms)
+export const ENTREGAS = {
+  EXW: { es: 'En la cooperativa (EXW)', en: 'At the cooperative (EXW)' },
+  FCA: { es: 'Entregado al transportista (FCA)', en: 'Handed to the carrier (FCA)' },
+  FOB: { es: 'Puesto en el barco (FOB)', en: 'Free on board (FOB)' },
+  CIF: { es: 'En el puerto de destino (CIF)', en: 'At the destination port (CIF)' },
+  DAP: { es: 'En la puerta del comprador (DAP)', en: "At the buyer's door (DAP)" }
+}
+
+const SIMBOLOS = { USD: 'USD', EUR: 'EUR', BOB: 'Bs' }
+const UNIDADES = {
+  es: { qq: 'por quintal (46 kg)', kg: 'por kg', lb: 'por libra' },
+  en: { qq: 'per quintal (46 kg)', kg: 'per kg', lb: 'per lb' }
+}
+
+// Precio por kg según la unidad en que se ofertó
+export function precioPorKg (precio, unidad = 'qq') {
+  const p = Number(precio) || 0
+  if (unidad === 'kg') return p
+  if (unidad === 'lb') return p / KG_LIBRA
+  return p / KG_QUINTAL
+}
+
+// { principal: 'USD 230 por quintal (46 kg)', equivalencias: '≈ USD 5/kg · USD 2,27/lb' }
+export function textoPrecio (oferta, idioma = 'es') {
+  if (!oferta || oferta.precio === null || oferta.precio === undefined) return { principal: '', equivalencias: '' }
+  const locale = idioma === 'en' ? 'en-US' : 'es-BO'
+  const mon = SIMBOLOS[oferta.moneda] || oferta.moneda || 'USD'
+  const unidad = oferta.unidad || 'qq'
+  const num = n => Number(n).toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+  const kg = precioPorKg(oferta.precio, unidad)
+  const otras = []
+  if (unidad !== 'kg') otras.push(`${mon} ${num(kg)}/kg`)
+  if (unidad !== 'lb') otras.push(`${mon} ${num(kg * KG_LIBRA)}/lb`)
+  if (unidad !== 'qq') otras.push(`${mon} ${num(kg * KG_QUINTAL)}/qq`)
+  return {
+    principal: `${mon} ${num(oferta.precio)} ${(UNIDADES[idioma] || UNIDADES.es)[unidad] || ''}`.trim(),
+    equivalencias: otras.length ? `≈ ${otras.join(' · ')}` : ''
+  }
+}

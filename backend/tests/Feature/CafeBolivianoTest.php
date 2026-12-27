@@ -95,7 +95,7 @@ class CafeBolivianoTest extends TestCase
         $lote = $this->lote($productor);
 
         $this->actingAs($usuario, 'sanctum')->postJson('/api/etapas-procesamiento', [
-            'cosecha_id' => $lote->id, 'etapa' => 'trillado', 'fecha' => now()->toDateString(), 'responsable' => 'Juan Mamani',
+            'cosecha_id' => $lote->id, 'etapa' => 'trillado', 'fecha' => now(config('app.zona_local'))->toDateString(), 'responsable' => 'Juan Mamani',
         ])->assertStatus(201);
     }
 
@@ -103,7 +103,7 @@ class CafeBolivianoTest extends TestCase
     {
         [$usuario, $productor] = $this->productor();
         $lote = $this->lote($productor);
-        $base = ['cosecha_id' => $lote->id, 'fecha' => now()->toDateString(), 'humedad' => 11, 'defectos' => 3, 'clasificacion' => 'exportacion'];
+        $base = ['cosecha_id' => $lote->id, 'fecha' => now(config('app.zona_local'))->toDateString(), 'humedad' => 11, 'defectos' => 3, 'clasificacion' => 'exportacion'];
 
         $this->actingAs($usuario, 'sanctum')->postJson('/api/control-calidad', $base + ['puntaje_taza' => 104])->assertStatus(422);
         $this->actingAs($usuario, 'sanctum')->postJson('/api/control-calidad', $base + ['criba' => 25])->assertStatus(422);
@@ -126,7 +126,7 @@ class CafeBolivianoTest extends TestCase
         $admin = User::factory()->administrador()->create();
 
         $fito = $this->actingAs($admin, 'sanctum')->post("/api/administrador/lotes/{$lote->id}/documentos", [
-            'tipo' => 'fitosanitario', 'numero' => 'FITO-2026-0001', 'fecha_emision' => now()->toDateString(), 'publico' => '1',
+            'tipo' => 'fitosanitario', 'numero' => 'FITO-2026-0001', 'fecha_emision' => now(config('app.zona_local'))->toDateString(), 'publico' => '1',
             'archivo' => UploadedFile::fake()->create('fitosanitario.pdf', 200, 'application/pdf'),
         ], ['Accept' => 'application/json'])->assertStatus(201);
         $fito->assertJsonPath('entidad', 'SENASAG'); // la entidad de cada documento se pone sola

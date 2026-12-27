@@ -3,7 +3,10 @@
     <div class="row items-center justify-between q-mb-md">
       <div>
         <div class="text-h5 text-brown-9 q-mb-xs">Reclamos</div>
-        <div class="text-caption text-grey-7">Reclamos registrados por compradores desde la página pública del QR</div>
+        <div class="text-caption text-grey-7">
+          Reclamos de compradores: desde la página pública del QR o desde su cuenta («Mis compras»).
+          A los que tienen cuenta les llega tu respuesta por correo y en su campana.
+        </div>
       </div>
       <q-select
         v-model="filtroEstado"
@@ -24,7 +27,7 @@
       <q-icon name="support_agent" size="48px" color="brown-6" class="q-mb-sm" />
       <div class="text-subtitle1 text-brown-9">No hay reclamos</div>
       <div class="text-caption text-grey-7" style="max-width: 420px; margin: 0 auto">
-        Cuando un comprador registre un reclamo desde la página pública de un lote, va a aparecer acá.
+        Cuando un comprador registre un reclamo desde la página pública de un lote o desde su cuenta, va a aparecer acá.
       </div>
     </div>
 
@@ -35,24 +38,68 @@
         </q-item-section>
         <q-item-section>
           <q-item-label>{{ r.cosecha?.codigo_trazabilidad }} · {{ r.cosecha?.variedad_cafe }}</q-item-label>
-          <q-item-label caption>{{ r.mensaje }}</q-item-label>
+          <q-item-label caption class="mensaje-reclamo">{{ r.mensaje }}</q-item-label>
           <q-item-label caption class="text-grey-7">
-            {{ r.nombre_comprador || 'Anónimo' }}
-            <template v-if="r.contacto_comprador"> · {{ r.contacto_comprador }}</template>
+            <template v-if="r.comprador">
+              <q-badge color="teal-7" outline class="q-mr-xs"><q-icon name="verified_user" size="11px" class="q-mr-xs" />Con cuenta</q-badge>
+              {{ r.comprador.empresa || r.comprador.usuario?.nombre || r.nombre_comprador }}
+              <template v-if="r.comprador.usuario?.email"> · <a :href="`mailto:${r.comprador.usuario.email}`" class="enlace">{{ r.comprador.usuario.email }}</a></template>
+            </template>
+            <template v-else>
+              {{ r.nombre_comprador || 'Anónimo' }}
+              <template v-if="r.contacto_comprador"> · {{ r.contacto_comprador }}</template>
+            </template>
             · {{ formatearFecha(r.created_at) }}
           </q-item-label>
+          <div v-if="r.respuesta" class="respuesta q-mt-xs">
+            <div class="respuesta__quien">Tu respuesta<template v-if="r.atendido_el"> · {{ formatearFecha(r.atendido_el) }}</template></div>
+            {{ r.respuesta }}
+          </div>
         </q-item-section>
         <q-item-section side>
-          <q-badge v-if="r.estado === 'atendido'" color="positive" label="Atendido" />
-          <q-btn v-else dense unelevated no-caps color="brown-8" label="Marcar atendido" @click="atender(r)" />
+          <template v-if="r.estado === 'atendido'">
+            <q-badge color="positive" label="Atendido" />
+            <q-btn flat dense no-caps size="sm" color="brown-8" :label="r.respuesta ? 'Cambiar respuesta' : 'Responder'" class="q-mt-xs" @click="abrir(r)" />
+          </template>
+          <q-btn v-else dense unelevated no-caps color="brown-8" label="Atender" icon="reply" @click="abrir(r)" />
         </q-item-section>
       </q-item>
     </q-list>
+
+    <q-dialog v-model="dlg.abierto">
+      <q-card class="caja-tema" style="width: 100%; max-width: 480px; border-radius: 16px">
+        <q-card-section>
+          <div class="text-h6 text-brown-9">Atender el reclamo</div>
+          <div class="text-caption text-grey-7">
+            Lote {{ dlg.reclamo?.cosecha?.codigo_trazabilidad }}.
+            <template v-if="dlg.reclamo?.comprador">El comprador tiene cuenta: le llega tu respuesta por correo y la ve en «Mis compras».</template>
+            <template v-else>Lo hizo desde la página del QR, sin cuenta: contéstale por su contacto si dejó uno.</template>
+          </div>
+        </q-card-section>
+        <q-card-section class="q-pt-none">
+          <div class="mensaje-original q-mb-sm">{{ dlg.reclamo?.mensaje }}</div>
+          <q-input
+            v-model="dlg.respuesta"
+            type="textarea"
+            outlined
+            autogrow
+            maxlength="1000"
+            :label="dlg.reclamo?.comprador ? 'Tu respuesta (recomendado)' : 'Nota (opcional)'"
+            placeholder="Por ejemplo: revisamos el lote y te reponemos los 2 sacos en el próximo envío."
+            autofocus
+          />
+        </q-card-section>
+        <q-card-actions align="right" class="q-px-md q-pb-md">
+          <q-btn flat no-caps color="grey-8" label="Cancelar" v-close-popup :disable="dlg.enviando" />
+          <q-btn unelevated no-caps color="brown-8" icon="check" label="Marcar atendido" :loading="dlg.enviando" @click="atender" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useQuasar } from 'quasar'
 import { useAdministradorStore } from '@/stores/administrador'
 
@@ -68,15 +115,25 @@ const opcionesEstado = [
 
 function formatearFecha (fecha) {
   if (!fecha) return ''
-  return new Date(fecha).toLocaleString('es-BO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return new Date(fecha).toLocaleString('es-BO', { timeZone: 'America/La_Paz', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-async function atender (r) {
+const dlg = reactive({ abierto: false, reclamo: null, respuesta: '', enviando: false })
+
+function abrir (r) {
+  Object.assign(dlg, { abierto: true, reclamo: r, respuesta: r.respuesta || '', enviando: false })
+}
+
+async function atender () {
+  dlg.enviando = true
   try {
-    await admin.atenderReclamo(r.id)
-    $q.notify({ type: 'positive', message: 'Reclamo marcado como atendido.' })
+    const data = await admin.atenderReclamo(dlg.reclamo.id, dlg.respuesta.trim() || null)
+    $q.notify({ type: 'positive', message: data?.message || 'Reclamo marcado como atendido.' })
+    dlg.abierto = false
   } catch (err) {
     $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo actualizar el reclamo.' })
+  } finally {
+    dlg.enviando = false
   }
 }
 
@@ -84,3 +141,34 @@ onMounted(() => {
   admin.cargarReclamos()
 })
 </script>
+
+<style scoped>
+.mensaje-reclamo {
+  white-space: pre-line;
+}
+.respuesta {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(30, 136, 229, 0.1);
+  border-left: 3px solid #1e88e5;
+  font-size: .85rem;
+  white-space: pre-line;
+}
+.respuesta__quien {
+  font-size: .7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .4px;
+  opacity: .7;
+}
+.mensaje-original {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(198, 40, 40, 0.07);
+  font-size: .9rem;
+  white-space: pre-line;
+}
+.enlace {
+  color: #8d5a1e;
+}
+</style>

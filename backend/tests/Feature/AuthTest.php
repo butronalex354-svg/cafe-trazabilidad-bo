@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Mail\AvisoComprador;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
@@ -29,6 +31,64 @@ class AuthTest extends TestCase
         $this->assertSame('pendiente', $usuario->estado);
         $this->assertSame('productor', $usuario->rol);
         $this->assertNotNull($usuario->productor);
+    }
+
+    public function test_solicitud_de_verificador_queda_pendiente_y_avisa_al_administrador(): void
+    {
+        Mail::fake();
+        User::factory()->create(['rol' => 'administrador', 'email' => 'admin@cafe.bo']);
+
+        $response = $this->postJson('/api/register', [
+            'trabajo' => 'verificador',
+            'nombre' => 'Rosa Quispe',
+            'email' => 'rosa@cafe.bo',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'telefono' => '71111111',
+            'acreditacion' => 'Catadora Q Grader',
+            'entidad_verificadora' => 'Laboratorio de Café UMSA',
+        ]);
+
+        $response->assertStatus(201)->assertJsonMissing(['token']);
+
+        $usuario = User::where('email', 'rosa@cafe.bo')->first();
+        $this->assertSame('verificador', $usuario->rol);
+        $this->assertSame('pendiente', $usuario->estado);
+        $this->assertSame('Catadora Q Grader', $usuario->acreditacion);
+
+        // No puede entrar hasta que el Administrador la acepte
+        $this->postJson('/api/login', ['email' => 'rosa@cafe.bo', 'password' => 'password123'])->assertStatus(403);
+
+        // Al administrador le llega el correo de la solicitud
+        Mail::assertSent(AvisoComprador::class, fn ($m) => $m->hasTo('admin@cafe.bo') && str_contains($m->texto, 'Verificador'));
+    }
+
+    public function test_solicitud_de_verificador_pide_su_experiencia(): void
+    {
+        $this->postJson('/api/register', [
+            'trabajo' => 'verificador',
+            'nombre' => 'Rosa Quispe',
+            'email' => 'rosa@cafe.bo',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'telefono' => '71111111',
+        ])->assertStatus(422)->assertJsonValidationErrors('acreditacion');
+
+        $this->assertDatabaseMissing('usuario', ['email' => 'rosa@cafe.bo']);
+    }
+
+    public function test_al_aceptar_la_solicitud_le_llega_un_correo_y_ya_puede_entrar(): void
+    {
+        Mail::fake();
+        $admin = User::factory()->create(['rol' => 'administrador']);
+        $pendiente = User::factory()->pendiente()->create(['rol' => 'verificador', 'email' => 'rosa@cafe.bo', 'password' => 'password123']);
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/administrador/usuarios/{$pendiente->id}/aprobar")
+            ->assertOk();
+
+        Mail::assertSent(AvisoComprador::class, fn ($m) => $m->hasTo('rosa@cafe.bo') && str_contains($m->titulo, 'Aceptaron'));
+        $this->assertSame('aprobado', $pendiente->fresh()->estado);
     }
 
     public function test_login_bloqueado_mientras_la_cuenta_esta_pendiente(): void

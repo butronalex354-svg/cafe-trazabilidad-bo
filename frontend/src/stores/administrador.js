@@ -16,6 +16,10 @@ export const useAdministradorStore = defineStore('administrador', {
     lotesParaExportar: [],
     lotesExportados: [],
     reclamos: [],
+    // Pedidos de los compradores ("Me interesa este café") y sus cuentas
+    pedidos: [],
+    pedidosPendientes: 0,
+    compradores: [],
     resultadosBusqueda: [],
     cargando: false
   }),
@@ -182,6 +186,50 @@ export const useAdministradorStore = defineStore('administrador', {
       await descargarDesdeApi(`/administrador/documentos/${documento.id}/archivo`, documento.nombre_archivo || 'documento')
     },
 
+    async cargarPedidos (estado = 'abiertos') {
+      const { data } = await api.get('/administrador/pedidos', { params: { estado } })
+      this.pedidos = data
+      if (estado === 'abiertos') this.pedidosPendientes = data.filter(p => ['pendiente', 'aceptado'].includes(p.estado)).length
+      return data
+    },
+
+    // Solo el número, para el globito del menú
+    async contarPedidosPendientes () {
+      const { data } = await api.get('/administrador/pedidos', { params: { estado: 'abiertos' } })
+      this.pedidosPendientes = data.filter(p => ['pendiente', 'aceptado'].includes(p.estado)).length
+    },
+
+    // Oferta con precio, mandar la muestra, responder o cerrar (accion: ofertar | enviar | responder | cerrar)
+    async accionPedido (id, accion, datos = {}) {
+      const { data } = await api.put(`/administrador/pedidos/${id}/responder`, { accion, ...datos })
+      const i = this.pedidos.findIndex(x => x.id === id)
+      if (i >= 0 && data.pedido) {
+        if (['pendiente', 'aceptado'].includes(this.pedidos[i].estado) && !['pendiente', 'aceptado'].includes(data.pedido.estado)) this.pedidosPendientes = Math.max(0, this.pedidosPendientes - 1)
+        this.pedidos.splice(i, 1, data.pedido)
+      }
+      return data
+    },
+
+    async cargarCompradores () {
+      const { data } = await api.get('/administrador/compradores')
+      this.compradores = data
+      return data
+    },
+
+    async asignarComprador (cosechaId, compradorId) {
+      const { data } = await api.put(`/administrador/lotes/${cosechaId}/comprador`, { comprador_id: compradorId })
+      const lote = this.lotesExportados.find(c => c.id === cosechaId)
+      if (lote && data.exportacion) {
+        const comprador = this.compradores.find(c => c.id === compradorId)
+        lote.exportacion = {
+          ...lote.exportacion,
+          ...data.exportacion,
+          cuenta_comprador: comprador ? { id: comprador.id, empresa: comprador.empresa, usuario: { nombre: comprador.nombre, email: comprador.email } } : null
+        }
+      }
+      return data
+    },
+
     async cargarReclamos (estado = null) {
       this.cargando = true
       try {
@@ -192,10 +240,11 @@ export const useAdministradorStore = defineStore('administrador', {
       }
     },
 
-    async atenderReclamo (id) {
-      const { data } = await api.put(`/administrador/reclamos/${id}/atender`)
+    async atenderReclamo (id, respuesta = null) {
+      const { data } = await api.put(`/administrador/reclamos/${id}/atender`, { respuesta })
       const indice = this.reclamos.findIndex(r => r.id === id)
       if (indice !== -1) this.reclamos[indice] = data.reclamo
+      return data
     },
 
     async buscarLotes (filtros = {}) {

@@ -1,11 +1,14 @@
 <template>
   <div class="pagina-publica">
     <div class="encabezado-publico">
-      <img :src="logoCafeAndino" alt="Café Andino" class="logo-publico" />
+      <router-link to="/" class="marca-publica" :aria-label="t.irInicio">
+        <img :src="logoCafeAndino" alt="Café Andino" class="logo-publico" />
+      </router-link>
       <div class="col">
-        <div class="text-h6 text-white">CaféTrace Bolivia</div>
+        <router-link to="/" class="marca-publica text-h6 text-white">CaféTrace Bolivia</router-link>
         <div class="text-caption texto-suave">{{ t.subtitulo }}</div>
       </div>
+      <q-btn flat dense no-caps color="white" icon="storefront" :label="$q.screen.gt.xs ? t.masCafe : undefined" :aria-label="t.masCafe" :to="auth.isAuthenticated && auth.rol === 'comprador' ? '/comprador' : '/registro'" class="q-mr-xs" />
       <!-- El comprador de otro pais puede leer la pagina en ingles -->
       <div class="idiomas" role="group" aria-label="Idioma / Language">
         <button type="button" class="idioma" :class="{ 'idioma--activo': idioma === 'es' }" :aria-pressed="idioma === 'es'" @click="cambiarIdioma('es')">ES</button>
@@ -62,6 +65,34 @@
             :href="`https://wa.me/591${numeroWhatsapp}`"
             target="_blank"
           />
+
+          <!-- Café verificado que todavía no se vendió: el comprador lo puede pedir -->
+          <div v-if="sePuedePedir" class="caja-pedir q-mt-md">
+            <div class="col">
+              <div class="text-subtitle2 text-brown-9">{{ t.pedirTitulo }}</div>
+              <div class="text-caption text-grey-8">
+                {{ t.pedirTexto(numero(aQuintales(lote.inventario.cantidad_disponible))) }}
+              </div>
+            </div>
+            <q-btn
+              v-if="yaLoPidio"
+              flat
+              no-caps
+              color="green-8"
+              icon="task_alt"
+              :label="t.yaPediste"
+              to="/comprador/pedidos"
+            />
+            <q-btn
+              v-else
+              unelevated
+              no-caps
+              color="brown-8"
+              icon="shopping_bag"
+              :label="t.meInteresa"
+              @click="meInteresa"
+            />
+          </div>
         </q-card>
 
         <q-card flat bordered class="caja-tema q-pa-md q-mb-md">
@@ -250,6 +281,25 @@
       </template>
     </div>
 
+    <DialogoPedido v-model="dlgPedido" :lote="lotePedido" />
+
+    <!-- Sin cuenta: para pedir el café primero se crea la cuenta de comprador -->
+    <q-dialog v-model="dlgCuenta">
+      <q-card class="caja-tema" style="width: 100%; max-width: 440px; border-radius: 16px">
+        <q-card-section class="row items-start no-wrap q-gutter-sm">
+          <q-avatar color="brown-8" text-color="white" icon="person_add" size="40px" />
+          <div class="col">
+            <div class="text-h6 text-brown-9">{{ t.cuentaTitulo }}</div>
+            <div class="text-body2 text-grey-8 q-mt-xs">{{ t.cuentaTexto }}</div>
+          </div>
+        </q-card-section>
+        <q-card-actions align="right" class="q-px-md q-pb-md">
+          <q-btn flat no-caps color="brown-8" :label="t.yaTengoCuenta" :to="{ path: '/login', query: { redirect: rutaDespues } }" />
+          <q-btn unelevated no-caps color="brown-8" :label="t.crearCuenta" :to="{ path: '/registro', query: { tipo: 'comprador', redirect: rutaDespues } }" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
     <!-- Dialogo de reclamo -->
     <q-dialog v-model="dlgReclamo">
       <q-card class="caja-tema" style="min-width: 320px; max-width: 420px; width: 100%">
@@ -284,6 +334,10 @@ import { aFecha } from '@/utils/fechas'
 import { textoDuracion } from '@/utils/duracion'
 import { aQuintales, nivelSca, nombreProceso, nombreEtapa, nombreCertificacion, lugarParcela } from '@/utils/cafe'
 import { descargarDesdeApi, mensajeDeError } from '@/utils/descargas'
+import { useAuthStore } from '@/stores/auth'
+import { useCompradorStore } from '@/stores/comprador'
+import DialogoPedido from '@/components/DialogoPedido.vue'
+import { idioma, cambiarIdioma } from '@/utils/idioma'
 
 const route = useRoute()
 const $q = useQuasar()
@@ -300,6 +354,16 @@ const TEXTOS = {
     cosechado: 'Cosechado el',
     productor: 'Productor',
     whatsapp: 'Contactar al productor por WhatsApp',
+    irInicio: 'Ir al inicio de CaféTrace',
+    masCafe: 'Ver más café',
+    pedirTitulo: '¿Te interesa este café?',
+    pedirTexto: (qq) => `Está verificado y todavía hay ${qq} quintales disponibles. Pídelo y la cooperativa te responde con el precio.`,
+    meInteresa: 'Me interesa',
+    yaPediste: 'Ya lo pediste',
+    cuentaTitulo: 'Crea tu cuenta de comprador',
+    cuentaTexto: 'Es gratis y entras al momento. Con tu cuenta pides este café, ves la respuesta de la cooperativa y, cuando lo compras, sigues su viaje con todos sus documentos.',
+    yaTengoCuenta: 'Ya tengo cuenta',
+    crearCuenta: 'Crear cuenta',
     origen: 'Origen (ubicación de la parcela)',
     sinGps: 'Esta parcela no tiene ubicación GPS registrada.',
     procesamiento: 'Procesamiento',
@@ -370,6 +434,16 @@ const TEXTOS = {
     cosechado: 'Harvested on',
     productor: 'Producer',
     whatsapp: 'Contact the producer on WhatsApp',
+    irInicio: 'Go to the CaféTrace home page',
+    masCafe: 'See more coffee',
+    pedirTitulo: 'Interested in this coffee?',
+    pedirTexto: (qq) => `It is verified and ${qq} quintals (46 kg each) are still available. Send a request and the cooperative will reply with the price.`,
+    meInteresa: "I'm interested",
+    yaPediste: 'Already requested',
+    cuentaTitulo: 'Create your buyer account',
+    cuentaTexto: 'It is free and you are in right away. With your account you request this coffee, see the cooperative\'s reply and, once you buy it, follow its journey with all its documents.',
+    yaTengoCuenta: 'I have an account',
+    crearCuenta: 'Create account',
     origen: 'Origin (farm location)',
     sinGps: 'This farm has no GPS location recorded.',
     procesamiento: 'Processing',
@@ -432,23 +506,40 @@ const TEXTOS = {
     locale: 'en-US'
   }
 }
-function idiomaInicial () {
-  try {
-    const guardado = localStorage.getItem('idioma_qr')
-    if (guardado === 'es' || guardado === 'en') return guardado
-  } catch { /* sin almacenamiento */ }
-  return (navigator.language || 'es').toLowerCase().startsWith('es') ? 'es' : 'en'
-}
-const idioma = ref(idiomaInicial())
+// El idioma es el mismo del inicio y del panel del comprador
 const t = computed(() => TEXTOS[idioma.value])
-function cambiarIdioma (nuevo) {
-  idioma.value = nuevo
-  try { localStorage.setItem('idioma_qr', nuevo) } catch { /* sin almacenamiento */ }
-}
 
 const cargando = ref(true)
 const error = ref(false)
 const lote = ref(null)
+
+// ---------- "Me interesa": pedir este café ----------
+const auth = useAuthStore()
+const comprador = useCompradorStore()
+const dlgPedido = ref(false)
+const dlgCuenta = ref(false)
+const rutaDespues = computed(() => `/comprador?pedir=${encodeURIComponent(lote.value?.codigo_trazabilidad || '')}`)
+// Solo café verificado que todavía no se vendió; y solo lo pide un comprador
+// (o alguien sin cuenta, que primero la crea). Productor, verificador y
+// administrador no ven el botón.
+const sePuedePedir = computed(() => {
+  const inv = lote.value?.inventario
+  return lote.value?.verificacion?.estado === 'verificado' &&
+    !lote.value?.exportacion &&
+    inv && inv.estado !== 'exportado' && Number(inv.cantidad_disponible) > 0 &&
+    (!auth.isAuthenticated || auth.rol === 'comprador')
+})
+const yaLoPidio = computed(() => auth.rol === 'comprador' && comprador.codigosPedidos.has(lote.value?.codigo_trazabilidad))
+const lotePedido = computed(() => lote.value && {
+  codigo: lote.value.codigo_trazabilidad,
+  variedad: lote.value.variedad_cafe,
+  kg_disponibles: Number(lote.value.inventario?.cantidad_disponible || 0),
+  origen: { municipio: lote.value.parcela?.municipio, departamento: lote.value.parcela?.departamento }
+})
+function meInteresa () {
+  if (auth.rol === 'comprador') dlgPedido.value = true
+  else dlgCuenta.value = true
+}
 
 const numeroWhatsapp = computed(() => lote.value?.parcela?.productor?.whatsapp?.replace(/\D/g, '') || null)
 
@@ -600,7 +691,10 @@ async function enviarReclamo () {
   }
 }
 
-onMounted(cargarLote)
+onMounted(() => {
+  cargarLote()
+  if (auth.rol === 'comprador') comprador.cargarPedidos().catch(() => { /* se marca igual al pedir */ })
+})
 </script>
 
 <style scoped>
@@ -614,6 +708,39 @@ onMounted(cargarLote)
   gap: 0.75rem;
   padding: 1rem 1.25rem;
   background: var(--gradiente-oscuro);
+}
+.marca-publica {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+}
+.caja-pedir {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(212, 166, 47, 0.12);
+  border: 1px solid rgba(212, 166, 47, 0.45);
+}
+.caja-pedir > .col {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+@media (max-width: 599px) {
+  /* En el celular el botón va abajo, a todo lo ancho */
+  .caja-pedir .q-btn {
+    width: 100%;
+  }
+  .encabezado-publico {
+    gap: 0.5rem;
+    padding: 0.85rem 0.9rem;
+  }
+  .encabezado-publico .marca-publica.text-h6 {
+    font-size: 1.05rem;
+    line-height: 1.4;
+  }
 }
 .logo-publico {
   width: 44px;

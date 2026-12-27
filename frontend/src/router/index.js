@@ -37,8 +37,14 @@ export default defineRouter((/* { store, ssrContext } */) => {
     const token = getToken()
     const user = getUser()
 
+    // El inicio publico: con sesion se va directo a su panel (como en AutoMaster)
+    if (to.meta.inicio && token && user?.rol) {
+      return `/${user.rol}`
+    }
+
+    // Sin sesion: al login, y despues de entrar vuelve a donde queria ir
     if (to.meta.requiresAuth && !token) {
-      return '/login'
+      return { path: '/login', query: { redirect: to.fullPath } }
     }
 
     // Contraseña temporal: no se puede ir a ninguna otra parte hasta crear

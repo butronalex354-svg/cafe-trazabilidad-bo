@@ -69,4 +69,10 @@ class User extends Authenticatable
     {
         return $this->hasOne(Productor::class, 'usuario_id');
     }
+
+    // Empresa, pais y ciudad del comprador (cliente)
+    public function comprador(): HasOne
+    {
+        return $this->hasOne(Comprador::class, 'usuario_id');
+    }
 }

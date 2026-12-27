@@ -48,7 +48,7 @@ class TrazabilidadController extends Controller
 
         // La pagina es publica: el destino y la ruta se muestran, pero no el
         // nombre de la empresa que compra (dato comercial del exportador).
-        $cosecha->exportacion?->makeHidden(['comprador']);
+        $cosecha->exportacion?->makeHidden(\App\Models\Exportacion::PRIVADOS);
         // El precio al productor solo si el Administrador eligio mostrarlo
         if ($cosecha->exportacion && ! $cosecha->exportacion->mostrar_precio) {
             $cosecha->exportacion->makeHidden(['precio_productor_bs']);

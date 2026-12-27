@@ -1,46 +1,40 @@
 <template>
-  <div class="login-wrapper window-width" :class="{ revelado: mostrarLogin, saliendo }">
+  <div class="login-wrapper window-width revelado">
     <AnimatedCafeBackground />
+
+    <!-- El inicio publico (el cafe verificado) ahora es la portada del sistema -->
+    <router-link to="/" class="volver-inicio" :aria-label="t.volverInicio">
+      <q-icon name="arrow_back" size="18px" /> {{ t.inicio }}
+    </router-link>
+    <SelectorIdioma oscuro class="idioma-login" />
 
     <div class="hero-panel">
       <div class="hero-logo-wrap">
         <img :src="logoCafeAndino" alt="Café Andino" class="hero-logo" />
       </div>
 
-      <h1 class="hero-title">Trazabilidad Inteligente<br>del Café Boliviano</h1>
-      <p class="hero-subtitle">
-        Desde la parcela hasta la exportación: cada lote queda registrado, verificado
-        y disponible para consultar con un simple escaneo QR.
-      </p>
+      <h1 class="hero-title">{{ t.heroTitulo1 }}<br>{{ t.heroTitulo2 }}</h1>
+      <p class="hero-subtitle">{{ t.heroTexto }}</p>
 
       <div class="hero-features">
         <div class="feature-row">
           <div class="feature-icon"><q-icon name="qr_code_2" size="20px" /></div>
-          <span>Trazabilidad completa por lote, desde la cosecha hasta la exportación</span>
+          <span>{{ t.f1 }}</span>
         </div>
         <div class="feature-row">
           <div class="feature-icon"><q-icon name="eco" size="20px" /></div>
-          <span>Diagnóstico de plagas y enfermedades con IA</span>
+          <span>{{ t.f2 }}</span>
         </div>
         <div class="feature-row">
           <div class="feature-icon"><q-icon name="verified" size="20px" /></div>
-          <span>Verificación técnica y control de calidad en cada etapa</span>
+          <span>{{ t.f3 }}</span>
         </div>
       </div>
 
-      <q-btn
-        v-if="!mostrarLogin"
-        unelevated
-        no-caps
-        label="Ingresar al sistema"
-        icon-right="arrow_forward"
-        class="cta-ingresar text-weight-bold q-mt-xl"
-        @click="abrirLogin"
-      />
     </div>
 
-    <Transition name="panel-reveal">
-    <div v-if="mostrarLogin" class="form-panel flex flex-center">
+    <Transition name="panel-reveal" appear>
+    <div class="form-panel flex flex-center">
     <div class="login-card">
       <div class="text-center q-mb-md logo-aparece">
         <div class="logo-frame">
@@ -53,7 +47,7 @@
 
       <q-form @submit.prevent="onSubmit" class="q-gutter-md q-mt-lg">
         <div class="aparece" style="--i: 1">
-          <div class="field-label">CORREO ELECTRÓNICO</div>
+          <div class="field-label">{{ t.correo }}</div>
           <q-input
             v-model="email"
             type="email"
@@ -62,21 +56,21 @@
             borderless
             dark
             class="gold-input"
-            :rules="[val => !!val || 'El correo es obligatorio']"
+            :rules="[val => !!val || t.correoFalta]"
           />
         </div>
 
         <div class="aparece" style="--i: 2">
-          <div class="field-label">CONTRASEÑA</div>
+          <div class="field-label">{{ t.contrasena }}</div>
           <q-input
             v-model="password"
             :type="showPassword ? 'text' : 'password'"
-            placeholder="Ingresa tu contraseña"
+            :placeholder="t.contrasenaEjemplo"
             dense
             borderless
             dark
             class="gold-input"
-            :rules="[val => !!val || 'La contraseña es obligatoria']"
+            :rules="[val => !!val || t.contrasenaFalta]"
           >
             <template v-slot:append>
               <q-icon
@@ -90,15 +84,15 @@
         </div>
 
         <div class="row items-center justify-between q-mt-sm aparece" style="--i: 3">
-          <q-checkbox v-model="recordar" label="Recordarme" dark color="amber" dense class="text-caption text-grey-4" />
-          <button type="button" class="text-caption forgot-link cursor-pointer" @click="abrirOlvide">¿Olvidaste tu contraseña?</button>
+          <q-checkbox v-model="recordar" :label="t.recordarme" dark color="amber" dense class="text-caption text-grey-4" />
+          <button type="button" class="text-caption forgot-link cursor-pointer" @click="abrirOlvide">{{ t.olvidaste }}</button>
         </div>
 
         <div v-if="errorMsg" class="text-negative text-caption">{{ errorMsg }}</div>
 
         <q-btn
           type="submit"
-          label="Ingresar al sistema"
+          :label="t.ingresar"
           class="full-width text-weight-bold sign-in-btn aparece"
           style="--i: 4"
           unelevated
@@ -113,8 +107,13 @@
       </q-form>
 
       <div class="text-center q-mt-md aparece" style="--i: 6">
-        <span class="text-caption text-grey-5">¿Nuevo aquí? </span>
-        <span class="text-caption create-account-link cursor-pointer" @click="router.push('/registro')">Crear una cuenta</span>
+        <span class="text-caption text-grey-5">{{ t.nuevo }}&nbsp;</span>
+        <span class="text-caption create-account-link cursor-pointer" @click="router.push({ path: '/registro', query: route.query.redirect ? { tipo: 'comprador', redirect: route.query.redirect } : {} })">{{ t.crearCuenta }}</span>
+      </div>
+      <!-- Productor o verificador: la solicitud le llega al Administrador -->
+      <div class="text-center q-mt-xs aparece" style="--i: 7">
+        <span class="text-caption text-grey-6">{{ t.trabajar }}&nbsp;</span>
+        <router-link :to="{ path: '/registro', query: { tipo: 'trabajo' } }" class="text-caption create-account-link">{{ t.enviarSolicitud }}</router-link>
       </div>
     </div>
     </div>
@@ -124,11 +123,8 @@
     <q-dialog v-model="dlgOlvide">
       <q-card class="olvide-card">
         <q-card-section>
-          <div class="text-h6 olvide-titulo">¿Olvidaste tu contraseña?</div>
-          <div class="text-caption text-grey-4 q-mt-xs">
-            Escribe el correo de tu cuenta. El administrador recibe el aviso y te da una contraseña temporal
-            (por WhatsApp o en persona); al entrar con ella, el sistema te pide crear una nueva.
-          </div>
+          <div class="text-h6 olvide-titulo">{{ t.olvidaste }}</div>
+          <div class="text-caption text-grey-4 q-mt-xs">{{ t.olvideTexto }}</div>
         </q-card-section>
         <q-card-section v-if="!respuestaOlvide">
           <q-input
@@ -147,8 +143,8 @@
           <div class="text-body2 text-grey-3">{{ respuestaOlvide }}</div>
         </q-card-section>
         <q-card-actions align="right">
-          <q-btn flat no-caps color="grey-4" :label="respuestaOlvide ? 'Cerrar' : 'Cancelar'" v-close-popup />
-          <q-btn v-if="!respuestaOlvide" unelevated no-caps class="sign-in-btn" label="Avisar al administrador" :loading="enviandoOlvide" @click="enviarOlvide" />
+          <q-btn flat no-caps color="grey-4" :label="respuestaOlvide ? t.cerrar : t.cancelar" v-close-popup />
+          <q-btn v-if="!respuestaOlvide" unelevated no-caps class="sign-in-btn" :label="t.avisarAdmin" :loading="enviandoOlvide" @click="enviarOlvide" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -164,11 +160,78 @@ import { BACKEND_URL } from '@/utils/backend'
 import { api } from '@/boot/axios'
 import logoCafeAndino from '@/assets/logo-cafe-andino.png'
 import AnimatedCafeBackground from '@/components/AnimatedCafeBackground.vue'
+import SelectorIdioma from '@/components/SelectorIdioma.vue'
+import { useTextos } from '@/utils/idioma'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const $q = useQuasar()
+
+const t = useTextos({
+  es: {
+    volverInicio: 'Volver al inicio',
+    inicio: 'Inicio',
+    heroTitulo1: 'Trazabilidad Inteligente',
+    heroTitulo2: 'del Café Boliviano',
+    heroTexto: 'Desde la parcela hasta la exportación: cada lote queda registrado, verificado y disponible para consultar con un simple escaneo QR.',
+    f1: 'Trazabilidad completa por lote, desde la cosecha hasta la exportación',
+    f2: 'Diagnóstico de plagas y enfermedades con IA',
+    f3: 'Verificación técnica y control de calidad en cada etapa',
+    correo: 'CORREO ELECTRÓNICO',
+    correoFalta: 'El correo es obligatorio',
+    contrasena: 'CONTRASEÑA',
+    contrasenaEjemplo: 'Ingresa tu contraseña',
+    contrasenaFalta: 'La contraseña es obligatoria',
+    recordarme: 'Recordarme',
+    olvidaste: '¿Olvidaste tu contraseña?',
+    ingresar: 'Ingresar al sistema',
+    nuevo: '¿Nuevo aquí?',
+    trabajar: '¿Quieres trabajar con nosotros?',
+    enviarSolicitud: 'Envía tu solicitud',
+    crearCuenta: 'Crear una cuenta',
+    olvideTexto: 'Escribe el correo de tu cuenta. El administrador recibe el aviso y te da una contraseña temporal (por WhatsApp o en persona); al entrar con ella, el sistema te pide crear una nueva.',
+    cerrar: 'Cerrar',
+    cancelar: 'Cancelar',
+    avisarAdmin: 'Avisar al administrador',
+    correoMal: 'Escribe un correo válido.',
+    yaPediste: 'Ya lo pediste hace un momento. Espera un minuto.',
+    errorRed: 'No se pudo enviar. Revisa tu conexión.',
+    noSeInicio: 'No se pudo iniciar sesión.',
+    sesionCerrada: 'Tu sesión se cerró (venció o tu cuenta fue desactivada). Vuelve a ingresar.'
+  },
+  en: {
+    volverInicio: 'Back to home',
+    inicio: 'Home',
+    heroTitulo1: 'Smart Traceability',
+    heroTitulo2: 'for Bolivian Coffee',
+    heroTexto: 'From the plot to export: every lot is recorded, verified and available to check with a simple QR scan.',
+    f1: 'Full traceability for each lot, from harvest to export',
+    f2: 'AI diagnosis of pests and diseases',
+    f3: 'Technical verification and quality control at every step',
+    correo: 'EMAIL',
+    correoFalta: 'Email is required',
+    contrasena: 'PASSWORD',
+    contrasenaEjemplo: 'Enter your password',
+    contrasenaFalta: 'Password is required',
+    recordarme: 'Remember me',
+    olvidaste: 'Forgot your password?',
+    ingresar: 'Sign in',
+    nuevo: 'New here?',
+    trabajar: 'Want to work with us?',
+    enviarSolicitud: 'Send your request',
+    crearCuenta: 'Create an account',
+    olvideTexto: 'Type your account email. The administrator gets the notice and gives you a temporary password; when you sign in with it, the system asks you to create a new one.',
+    cerrar: 'Close',
+    cancelar: 'Cancel',
+    avisarAdmin: 'Notify the administrator',
+    correoMal: 'Type a valid email.',
+    yaPediste: 'You just asked. Please wait a minute.',
+    errorRed: 'It could not be sent. Check your connection.',
+    noSeInicio: 'Could not sign in.',
+    sesionCerrada: 'Your session ended (it expired or your account was deactivated). Please sign in again.'
+  }
+})
 
 function onGoogleClick () {
   // Navegacion de pagina completa (no axios): el backend redirige a Google
@@ -177,7 +240,7 @@ function onGoogleClick () {
 }
 
 const MENSAJES_ERROR_GOOGLE = {
-  pendiente: 'Tu cuenta todavía no fue aprobada por un administrador.',
+  pendiente: 'Tu solicitud todavía está en revisión. Cuando el administrador la acepte te llegará un correo.',
   rechazado: 'Tu cuenta fue rechazada. Contacta al administrador.',
   desactivado: 'Tu cuenta fue desactivada por un administrador.',
   fallo: 'No se pudo iniciar sesión con Google. Intenta de nuevo.'
@@ -190,39 +253,14 @@ onMounted(() => {
   }
   // Viene del interceptor de axios (boot/axios.js) cuando la sesion se corto.
   if (route.query.sesion === 'cerrada') {
-    errorMsg.value = 'Tu sesión se cerró (venció o tu cuenta fue desactivada). Vuelve a ingresar.'
+    errorMsg.value = t.value.sesionCerrada
   }
 })
 
-// Arranca oculto (vista tipo "landing") y se revela al apretar el boton.
-// Si Google redirigio de vuelta con un error, se muestra directo el
-// formulario para que el mensaje de error no quede escondido detras de un
-// clic extra.
-const mostrarLogin = ref(!!route.query.google_error || route.query.sesion === 'cerrada')
-
-// En celular la presentacion se esconde al abrir el formulario (ver el CSS).
-// Antes de esconderla se la deja salir con una animacion (sube y se
-// difumina, clase "saliendo") y recien despues entra el formulario, parte
-// por parte. Se vuelve arriba para que el formulario aparezca desde el
-// principio y no a la altura donde estaba el boton.
-// En pantalla ancha la presentacion se queda a la izquierda, no sale.
-const saliendo = ref(false)
-const DURACION_SALIDA_MS = 420
-
-function abrirLogin () {
-  if (saliendo.value) return
-  const celular = window.matchMedia('(max-width: 1023px)').matches
-  if (!celular) {
-    mostrarLogin.value = true
-    return
-  }
-  saliendo.value = true
-  setTimeout(() => {
-    window.scrollTo(0, 0)
-    mostrarLogin.value = true
-    saliendo.value = false
-  }, DURACION_SALIDA_MS)
-}
+// La presentacion (antes con el boton "Ingresar al sistema") ahora es el
+// inicio publico (InicioPage): aqui el formulario se muestra directo.
+// En pantalla ancha la presentacion queda a la izquierda; en celular, solo
+// el formulario.
 
 // ---------- ¿Olvidaste tu contraseña? ----------
 const dlgOlvide = ref(false)
@@ -241,7 +279,7 @@ function abrirOlvide () {
 async function enviarOlvide () {
   const correo = emailOlvide.value.trim()
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
-    errorOlvide.value = 'Escribe un correo válido.'
+    errorOlvide.value = t.value.correoMal
     return
   }
   enviandoOlvide.value = true
@@ -251,8 +289,8 @@ async function enviarOlvide () {
     respuestaOlvide.value = data.message
   } catch (err) {
     errorOlvide.value = err.response?.status === 429
-      ? 'Ya lo pediste hace un momento. Espera un minuto.'
-      : err.response?.data?.message || 'No se pudo enviar. Revisa tu conexión.'
+      ? t.value.yaPediste
+      : err.response?.data?.message || t.value.errorRed
   } finally {
     enviandoOlvide.value = false
   }
@@ -270,9 +308,12 @@ async function onSubmit () {
   cargando.value = true
   try {
     const user = await auth.login(email.value, password.value, recordar.value)
-    router.push(`/${user.rol}`)
+    // Venia de algo que pide sesion (ej. "Me interesa" en el catalogo): vuelve ahi
+    const destino = route.query.redirect
+    const valido = typeof destino === 'string' && destino.startsWith('/') && !destino.startsWith('//') && destino.startsWith(`/${user.rol}`)
+    router.push(valido ? destino : `/${user.rol}`)
   } catch (err) {
-    errorMsg.value = err.response?.data?.message || 'No se pudo iniciar sesión.'
+    errorMsg.value = err.response?.data?.message || t.value.noSeInicio
   } finally {
     cargando.value = false
   }
@@ -320,48 +361,31 @@ async function onSubmit () {
   to { opacity: 1; transform: translateX(0); }
 }
 
-/* Antes de apretar "Ingresar al sistema" (vista tipo landing): el panel
-   ocupa toda la pantalla y queda centrado, no pegado a la izquierda. Solo
-   en pantalla ancha -- en celular el panel ya se ve centrado/apilado
-   siempre (ver el media query mas abajo), no hace falta este estado aparte
-   y si se aplicara aca tambien pisaria esas reglas (esta es mas especifica). */
-@media (min-width: 1024px) {
-  .login-wrapper:not(.revelado) .hero-panel {
-    flex: 1 1 100%;
-    align-items: center;
-    text-align: center;
-    padding: 0 12%;
-  }
-  .login-wrapper:not(.revelado) .hero-subtitle,
-  .login-wrapper:not(.revelado) .hero-features {
-    margin-left: auto;
-    margin-right: auto;
-  }
+.volver-inicio {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  color: #f3dfa0;
+  font-size: .85rem;
+  text-decoration: none;
+  background: rgba(212, 166, 47, 0.08);
+  border: 1px solid rgba(212, 166, 47, 0.3);
+  transition: background .18s ease;
 }
-
-.cta-ingresar {
-  align-self: center;
-  background: linear-gradient(135deg, #d4a62f, #6a5318);
-  color: #1a1108;
-  height: 46px;
-  padding: 0 28px;
-  border-radius: 10px;
-  box-shadow: 0 0 20px rgba(212, 166, 47, 0.35);
-  transition: transform .18s ease, box-shadow .18s ease;
+.volver-inicio:hover {
+  background: rgba(212, 166, 47, 0.18);
 }
-.cta-ingresar:hover {
-  transform: translateY(-2px) scale(1.015);
-  box-shadow: 0 4px 26px rgba(212, 166, 47, 0.5);
-}
-
-/* Celular: al apretar "Ingresar al sistema" la presentacion sube y se
-   difumina antes de desaparecer (dura lo mismo que DURACION_SALIDA_MS). */
-.login-wrapper.saliendo .hero-panel {
-  animation: heroSalida .42s cubic-bezier(.4, 0, .2, 1) forwards;
-  pointer-events: none;
-}
-@keyframes heroSalida {
-  to { opacity: 0; transform: translateY(-32px) scale(.96); filter: blur(6px); }
+.idioma-login {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  z-index: 2;
 }
 
 /* Las partes del formulario entran una tras otra (logo, correo,
@@ -688,6 +712,7 @@ async function onSubmit () {
 
 .create-account-link {
   color: #f3dfa0;
+  text-decoration: none;
 }
 .create-account-link:hover {
   text-decoration: underline;

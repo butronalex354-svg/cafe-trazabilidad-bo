@@ -23,8 +23,20 @@
           <q-item-label caption>
             {{ c.parcela?.productor?.nombre_completo }} · {{ c.parcela?.nombre_parcela }}
           </q-item-label>
-          <q-item-label caption>
+          <q-item-label caption class="row items-center q-gutter-xs">
             <q-badge color="positive" label="Verificado" />
+            <router-link v-if="c.ofertas_aceptadas" to="/administrador/pedidos" class="enlace-pedidos">
+              <q-badge color="green-8" text-color="white">
+                <q-icon name="verified" size="12px" class="q-mr-xs" />
+                {{ c.ofertas_aceptadas === 1 ? 'Aceptaron tu oferta' : `${c.ofertas_aceptadas} aceptaron tu oferta` }}
+              </q-badge>
+            </router-link>
+            <router-link v-if="c.pedidos_abiertos" to="/administrador/pedidos" class="enlace-pedidos">
+              <q-badge color="amber-8" text-color="white">
+                <q-icon name="shopping_bag" size="12px" class="q-mr-xs" />
+                {{ c.pedidos_abiertos === 1 ? '1 comprador lo pidió' : `${c.pedidos_abiertos} compradores lo pidieron` }}
+              </q-badge>
+            </router-link>
           </q-item-label>
         </q-item-section>
         <q-item-section side>
@@ -77,9 +89,32 @@
                 <b>{{ c.exportacion.ciudad_destino }}, {{ c.exportacion.pais_destino }}</b>
                 <span class="text-grey-7">· {{ textoMedio(c.exportacion) }}</span>
               </div>
-              <div class="text-caption text-grey-8">
-                Comprador: {{ c.exportacion.comprador }}
-                <template v-if="c.exportacion.numero_guia"> · N° {{ c.exportacion.numero_guia }}</template>
+              <div class="text-caption text-grey-8 row items-center q-gutter-x-xs">
+                <span>
+                  Comprador: {{ c.exportacion.comprador }}
+                  <template v-if="c.exportacion.numero_guia"> · N° {{ c.exportacion.numero_guia }}</template>
+                </span>
+                <q-badge v-if="c.exportacion.cuenta_comprador" color="teal-7" outline>
+                  <q-icon name="verified_user" size="12px" class="q-mr-xs" />Con cuenta: lo sigue en «Mis compras»
+                  <q-tooltip>{{ c.exportacion.cuenta_comprador.usuario?.email }}</q-tooltip>
+                </q-badge>
+                <q-btn
+                  flat dense no-caps size="sm" color="brown-8"
+                  :icon="c.exportacion.cuenta_comprador ? 'swap_horiz' : 'person_search'"
+                  :label="c.exportacion.cuenta_comprador ? 'Cambiar' : 'Elegir su cuenta'"
+                  @click="abrirDialogoCuenta(c)"
+                />
+              </div>
+              <!-- Lo que dijo el comprador cuando le llegó -->
+              <div v-if="c.exportacion.recibido_el" class="llegada q-mt-xs" :class="c.exportacion.llegada === 'con_problemas' ? 'llegada--mal' : 'llegada--bien'">
+                <q-icon :name="c.exportacion.llegada === 'con_problemas' ? 'report_problem' : 'thumb_up'" size="16px" />
+                <span>
+                  <b>{{ c.exportacion.llegada === 'con_problemas' ? 'Le llegó con problemas' : 'Le llegó bien' }}</b>
+                  ({{ fechaHoraBolivia(c.exportacion.recibido_el) }})
+                  <template v-if="c.exportacion.puntaje_comprador !== null && c.exportacion.puntaje_comprador !== undefined"> · su cata: <b>{{ c.exportacion.puntaje_comprador }} puntos</b></template>
+                  <template v-if="c.exportacion.comentario_comprador"> · «{{ c.exportacion.comentario_comprador }}»</template>
+                  <router-link v-if="c.exportacion.llegada === 'con_problemas'" to="/administrador/reclamos" class="q-ml-xs">ver reclamo</router-link>
+                </span>
               </div>
               <div v-if="c.exportacion.precio_productor_bs" class="text-caption text-grey-8">
                 Pagado al productor: <b>{{ formatoBs(c.exportacion.precio_productor_bs) }} Bs por quintal</b>
@@ -211,7 +246,38 @@
             @update:model-value="sugerirMedio"
           />
           <q-input v-model="formDestino.ciudad_destino" label="Ciudad o puerto de destino (ej. Hamburgo)" outlined dense bg-color="white" />
-          <q-input v-model="formDestino.comprador" label="Comprador (empresa)" hint="No se muestra en la página pública del QR" outlined dense bg-color="white" />
+          <q-select
+            v-model="formDestino.comprador_id"
+            :options="opcionesCompradores"
+            emit-value map-options
+            label="¿A quién se le vende?"
+            hint="Si tiene cuenta, verá el viaje y los documentos en «Mis compras»"
+            outlined dense bg-color="white"
+            :loading="cargandoCompradores"
+            @update:model-value="alElegirComprador"
+          >
+            <template #option="scope">
+              <q-item v-bind="scope.itemProps">
+                <q-item-section>
+                  <q-item-label>{{ scope.opt.label }}</q-item-label>
+                  <q-item-label v-if="scope.opt.detalle" caption>{{ scope.opt.detalle }}</q-item-label>
+                </q-item-section>
+                <q-item-section v-if="scope.opt.acepto" side>
+                  <q-badge color="green-8" label="Aceptó la oferta" />
+                </q-item-section>
+                <q-item-section v-else-if="scope.opt.pidio" side>
+                  <q-badge color="amber-8" label="Lo pidió" />
+                </q-item-section>
+              </q-item>
+            </template>
+          </q-select>
+          <q-input
+            v-if="!formDestino.comprador_id"
+            v-model="formDestino.comprador"
+            label="Nombre del comprador (empresa)"
+            hint="No se muestra en la página pública del QR"
+            outlined dense bg-color="white"
+          />
           <div>
             <div class="text-caption text-grey-8 q-mb-xs">Cómo viaja</div>
             <q-btn-toggle
@@ -265,6 +331,41 @@
         <q-card-actions align="right">
           <q-btn flat label="Cancelar" color="grey-8" no-caps v-close-popup />
           <q-btn unelevated color="brown-8" icon="task_alt" label="Autorizar" no-caps :loading="autorizando" @click="autorizar" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- Lote ya exportado: a qué cuenta de comprador se le vendió -->
+    <q-dialog v-model="dlgCuenta">
+      <q-card class="caja-tema" style="width: 100%; max-width: 460px">
+        <q-card-section>
+          <div class="text-h6 text-brown-9">Cuenta del comprador</div>
+          <div class="text-caption text-grey-7">
+            Lote {{ loteCuenta?.codigo_trazabilidad }}. El comprador que elijas verá el viaje del lote y todos sus documentos en «Mis compras».
+          </div>
+        </q-card-section>
+        <q-card-section>
+          <q-select
+            v-model="cuentaElegida"
+            :options="opcionesCompradores"
+            emit-value map-options
+            label="Comprador"
+            outlined dense bg-color="white"
+            :loading="cargandoCompradores"
+          >
+            <template #option="scope">
+              <q-item v-bind="scope.itemProps">
+                <q-item-section>
+                  <q-item-label>{{ scope.opt.label }}</q-item-label>
+                  <q-item-label v-if="scope.opt.detalle" caption>{{ scope.opt.detalle }}</q-item-label>
+                </q-item-section>
+              </q-item>
+            </template>
+          </q-select>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Cancelar" color="grey-8" no-caps v-close-popup />
+          <q-btn unelevated color="brown-8" icon="save" label="Guardar" no-caps :loading="guardandoCuenta" @click="guardarCuenta" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -375,6 +476,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useQuasar, copyToClipboard } from 'quasar'
 import L from 'leaflet'
 import { useAdministradorStore } from '@/stores/administrador'
@@ -388,6 +490,8 @@ import { api } from '@/boot/axios'
 
 const $q = useQuasar()
 const admin = useAdministradorStore()
+const route = useRoute()
+const router = useRouter()
 
 // Lo ultimo que se supo de cada lote (posicion, llegada estimada, medio sugerido)
 const seguimientos = reactive({})
@@ -412,18 +516,106 @@ function filtrarPaises (texto, actualizar) {
   })
 }
 
+// Fecha con hora, en hora de Bolivia
+function fechaHoraBolivia (iso) {
+  if (!iso) return ''
+  return new Date(iso).toLocaleString('es-BO', { timeZone: 'America/La_Paz', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
 const dlgAutorizar = ref(false)
 const autorizando = ref(false)
 const loteAutorizar = ref(null)
 const formDestino = ref({})
 
-function abrirDialogoAutorizar (c) {
+function abrirDialogoAutorizar (c, compradorId = null) {
   loteAutorizar.value = c
   formDestino.value = {
-    pais_destino: '', ciudad_destino: '', comprador: '', medio_transporte: 'barco', puerto_embarque: 'arica',
+    pais_destino: '', ciudad_destino: '', comprador: '', comprador_id: null, medio_transporte: 'barco', puerto_embarque: 'arica',
     numero_guia: '', enlace_seguimiento: '', precio_productor_bs: null, mostrar_precio: true
   }
   dlgAutorizar.value = true
+  // Quién pidió este lote (para marcarlo en la lista de compradores)
+  pidieron.value = new Set()
+  aceptaron.value = new Set()
+  const pedidos = c.pedidos_abiertos
+    ? admin.cargarPedidos('abiertos')
+      .then(lista => {
+        const deEste = lista.filter(p => p.cosecha_id === c.id && p.tipo !== 'muestra')
+        pidieron.value = new Set(deEste.map(p => p.comprador?.id))
+        aceptaron.value = new Set(deEste.filter(p => p.estado === 'aceptado').map(p => p.comprador?.id))
+      })
+      .catch(() => { /* sin la marca "Lo pidió" */ })
+    : Promise.resolve()
+  Promise.all([cargarCompradores(), pedidos]).then(() => {
+    // si no vino elegido y uno solo aceptó la oferta, se le pone a él
+    const elegido = compradorId || (aceptaron.value.size === 1 ? [...aceptaron.value][0] : null)
+    if (elegido && !formDestino.value.comprador_id && admin.compradores.some(x => x.id === elegido)) {
+      formDestino.value.comprador_id = elegido
+      alElegirComprador(elegido)
+    }
+  })
+}
+
+// ---------- Comprador con cuenta ----------
+const cargandoCompradores = ref(false)
+const pidieron = ref(new Set())
+const aceptaron = ref(new Set())
+async function cargarCompradores () {
+  cargandoCompradores.value = true
+  try {
+    await admin.cargarCompradores()
+  } catch {
+    $q.notify({ type: 'warning', message: 'No se pudo cargar la lista de compradores: puedes escribir el nombre.' })
+  } finally {
+    cargandoCompradores.value = false
+  }
+}
+const opcionesCompradores = computed(() => [
+  { label: 'No tiene cuenta (escribo su nombre)', value: null },
+  ...[...admin.compradores]
+    .sort((a, b) => (Number(aceptaron.value.has(b.id)) * 2 + Number(pidieron.value.has(b.id))) - (Number(aceptaron.value.has(a.id)) * 2 + Number(pidieron.value.has(a.id))))
+    .map(x => ({
+      label: x.nombre_mostrar,
+      value: x.id,
+      detalle: [x.empresa ? x.nombre : null, [x.ciudad, x.pais].filter(Boolean).join(', '), x.email].filter(Boolean).join(' · '),
+      pidio: pidieron.value.has(x.id),
+      acepto: aceptaron.value.has(x.id)
+    }))
+])
+// Con cuenta: su nombre sale de la cuenta y, si falta, se sugiere su país como destino
+function alElegirComprador (id) {
+  const x = admin.compradores.find(c => c.id === id)
+  if (!x) return
+  formDestino.value.comprador = x.nombre_mostrar
+  if (!formDestino.value.pais_destino && x.pais) {
+    formDestino.value.pais_destino = x.pais
+    sugerirMedio(x.pais)
+  }
+  if (!formDestino.value.ciudad_destino && x.ciudad) formDestino.value.ciudad_destino = x.ciudad
+}
+
+const dlgCuenta = ref(false)
+const loteCuenta = ref(null)
+const cuentaElegida = ref(null)
+const guardandoCuenta = ref(false)
+function abrirDialogoCuenta (c) {
+  loteCuenta.value = c
+  cuentaElegida.value = c.exportacion?.cuenta_comprador?.id || null
+  pidieron.value = new Set()
+  dlgCuenta.value = true
+  cargarCompradores()
+}
+async function guardarCuenta () {
+  guardandoCuenta.value = true
+  try {
+    const data = await admin.asignarComprador(loteCuenta.value.id, cuentaElegida.value)
+    $q.notify({ type: 'positive', message: data.message })
+    dlgCuenta.value = false
+  } catch (err) {
+    $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo guardar el comprador.' })
+  } finally {
+    guardandoCuenta.value = false
+  }
 }
 
 function sugerirMedio (pais) {
@@ -432,7 +624,7 @@ function sugerirMedio (pais) {
 
 async function autorizar () {
   const f = formDestino.value
-  if (!f.pais_destino || !f.ciudad_destino || !f.comprador) {
+  if (!f.pais_destino || !f.ciudad_destino || (!f.comprador_id && !f.comprador)) {
     $q.notify({ type: 'negative', message: 'Completa el país, la ciudad o puerto y el comprador.' })
     return
   }
@@ -447,6 +639,7 @@ async function autorizar () {
     const tienePrecio = f.precio_productor_bs !== null && f.precio_productor_bs !== ''
     await admin.autorizarExportacion(loteAutorizar.value.id, {
       ...f,
+      comprador_id: f.comprador_id || null,
       puerto_embarque: f.medio_transporte === 'barco' ? f.puerto_embarque : null,
       numero_guia: f.numero_guia || null,
       enlace_seguimiento: f.enlace_seguimiento || null,
@@ -738,13 +931,42 @@ function eliminarDocumento (c, d) {
   })
 }
 
-onMounted(() => {
-  admin.cargarLotesParaExportar()
+onMounted(async () => {
   admin.cargarLotesExportados()
+  await admin.cargarLotesParaExportar().catch(() => {})
+  // Viene de "Venderle" en Pedidos: se abre la autorización de ese lote con su comprador
+  const loteId = Number(route.query.lote)
+  if (loteId) {
+    const compradorId = Number(route.query.comprador) || null
+    // Primero se limpia la dirección: Quasar cierra los diálogos al cambiar la ruta
+    await router.replace({ query: {} }).catch(() => {})
+    const c = admin.lotesParaExportar.find(x => x.id === loteId)
+    if (c) abrirDialogoAutorizar(c, compradorId)
+    else $q.notify({ type: 'warning', message: 'Ese lote ya no está esperando autorización (quizás ya se exportó).' })
+  }
 })
 </script>
 
 <style scoped>
+.llegada {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: .82rem;
+}
+.llegada--bien {
+  background: rgba(46, 125, 50, 0.1);
+  color: #1b5e20;
+}
+.llegada--mal {
+  background: rgba(198, 40, 40, 0.1);
+  color: #b71c1c;
+}
+.enlace-pedidos {
+  text-decoration: none;
+}
 .destino {
   padding: 12px 14px;
   border: 1px solid rgba(184, 132, 42, 0.35);

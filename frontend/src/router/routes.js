@@ -1,5 +1,12 @@
 const routes = [
   {
+    // Inicio publico (como en AutoMaster): el cafe verificado, consultar un
+    // lote por su codigo, ingresar o crear la cuenta. Sin sesion.
+    path: '/',
+    component: () => import('@/pages/InicioPage.vue'),
+    meta: { inicio: true }
+  },
+  {
     path: '/login',
     component: () => import('@/pages/LoginPage.vue')
   },
@@ -47,6 +54,17 @@ const routes = [
     ]
   },
   {
+    // Comprador (cliente): el cafe disponible, sus pedidos y sus compras
+    path: '/comprador',
+    component: () => import('@/layouts/MainLayout.vue'),
+    meta: { requiresAuth: true, rol: 'comprador' },
+    children: [
+      { path: '', component: () => import('@/pages/CompradorCatalogoPage.vue') },
+      { path: 'pedidos', component: () => import('@/pages/CompradorPedidosPage.vue') },
+      { path: 'compras', component: () => import('@/pages/CompradorComprasPage.vue') }
+    ]
+  },
+  {
     path: '/verificador',
     component: () => import('@/layouts/MainLayout.vue'),
     meta: { requiresAuth: true, rol: 'verificador' },
@@ -69,16 +87,12 @@ const routes = [
       // Todo lo hecho por dia/mes/año (descargable) y la copia de seguridad completa
       { path: 'archivo', component: () => import('@/pages/ArchivoPage.vue') },
       { path: 'exportacion', component: () => import('@/pages/ExportacionPage.vue') },
+      { path: 'pedidos', component: () => import('@/pages/PedidosCompraPage.vue') },
       { path: 'reclamos', component: () => import('@/pages/ReclamosPage.vue') },
       { path: 'buscar', component: () => import('@/pages/BuscarLotesPage.vue') },
       { path: 'catalogos', component: () => import('@/pages/CatalogosPage.vue') }
     ]
   },
-  {
-    path: '/',
-    redirect: '/login'
-  },
-
   // Always leave this as last one,
   // but you can also remove it
   {

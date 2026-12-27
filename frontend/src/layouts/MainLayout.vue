@@ -9,22 +9,25 @@
           <span class="lt-sm">CaféTrace</span>
         </q-toolbar-title>
 
-        <div v-if="auth.user" class="text-caption q-mr-md gt-xs">{{ auth.user.nombre }} · {{ auth.user.rol }}</div>
+        <div v-if="auth.user" class="text-caption q-mr-md gt-xs">{{ auth.user.nombre }} · {{ etiquetaRol }}</div>
+
+        <!-- El comprador puede usar el sistema en español o en inglés -->
+        <SelectorIdioma v-if="auth.rol === 'comprador'" class="q-mr-sm" />
 
         <!-- Notificaciones: lo que la persona tiene pendiente según su rol (GET /notificaciones) -->
-        <q-btn flat dense round icon="notifications" aria-label="Notificaciones" @click="cargarNotificaciones">
+        <q-btn flat dense round icon="notifications" :aria-label="tl.notificaciones" @click="cargarNotificaciones">
           <q-badge v-if="totalNotificaciones" color="red" floating>{{ totalNotificaciones > 99 ? '99+' : totalNotificaciones }}</q-badge>
-          <q-tooltip>{{ totalNotificaciones ? `Tienes ${totalNotificaciones} ${totalNotificaciones === 1 ? 'aviso' : 'avisos'}` : 'Notificaciones' }}</q-tooltip>
+          <q-tooltip>{{ totalNotificaciones ? tl.tienesAvisos(totalNotificaciones) : tl.notificaciones }}</q-tooltip>
           <q-menu anchor="bottom right" self="top right" class="caja-tema menu-notificaciones" max-height="70vh">
             <div class="notif-cabecera">
-              <div class="text-subtitle2 text-brown-9">Notificaciones</div>
-              <div class="text-caption text-grey-7">Lo que tienes pendiente</div>
+              <div class="text-subtitle2 text-brown-9">{{ tl.notificaciones }}</div>
+              <div class="text-caption text-grey-7">{{ tl.pendiente }}</div>
             </div>
             <q-separator />
             <q-list class="notif-lista">
               <q-item v-if="!notificaciones.length">
                 <q-item-section avatar><q-icon name="notifications_none" color="grey-6" size="26px" /></q-item-section>
-                <q-item-section class="text-grey-7">Estás al día: no tienes nada pendiente.</q-item-section>
+                <q-item-section class="text-grey-7">{{ tl.alDia }}</q-item-section>
               </q-item>
               <q-item v-for="(n, i) in notificaciones" :key="i" clickable v-close-popup class="notif-item" @click="irANotificacion(n)">
                 <q-item-section avatar>
@@ -38,7 +41,7 @@
               </q-item>
               <q-item v-if="totalNotificaciones > notificaciones.length" dense>
                 <q-item-section class="text-caption text-grey-7 text-center">
-                  y {{ totalNotificaciones - notificaciones.length }} más…
+                  {{ tl.masN(totalNotificaciones - notificaciones.length) }}
                 </q-item-section>
               </q-item>
             </q-list>
@@ -46,10 +49,10 @@
         </q-btn>
 
         <!-- Ajustes: panel completo (como en AutoMaster), ver components/PanelAjustes.vue -->
-        <q-btn flat dense round icon="settings" class="q-ml-xs" aria-label="Ajustes" @click="abrirAjustes()">
+        <q-btn flat dense round icon="settings" class="q-ml-xs" :aria-label="tl.ajustes" @click="abrirAjustes()">
           <!-- Puntito: le falta registrar algo (celular, etc.) -->
           <q-badge v-if="auth.datosFaltantes.length" color="amber-8" floating rounded class="punto-falta" />
-          <q-tooltip>{{ auth.datosFaltantes.length ? textoFaltantes(auth.datosFaltantes) : 'Ajustes' }}</q-tooltip>
+          <q-tooltip>{{ auth.datosFaltantes.length ? textoFaltantes(auth.datosFaltantes, enIngles) : tl.ajustes }}</q-tooltip>
         </q-btn>
       </q-toolbar>
     </q-header>
@@ -119,13 +122,13 @@
           <div class="panel-pie">
             <div class="nav-item" :class="{ 'nav-item--mini': miniState }" role="button" tabindex="0" @click="abrirAjustes()" @keydown.enter="abrirAjustes()">
               <q-icon name="o_account_circle" size="20px" class="nav-item-icono" />
-              <span v-if="!miniState" class="nav-item-label">{{ auth.user?.nombre || 'Mi cuenta' }}</span>
-              <q-tooltip v-if="miniState" anchor="center right" self="center left" class="bg-brown-9 text-body2">Mi cuenta</q-tooltip>
+              <span v-if="!miniState" class="nav-item-label">{{ auth.user?.nombre || tl.miCuenta }}</span>
+              <q-tooltip v-if="miniState" anchor="center right" self="center left" class="bg-brown-9 text-body2">{{ tl.miCuenta }}</q-tooltip>
             </div>
             <div class="nav-item nav-item--salir" :class="{ 'nav-item--mini': miniState }" role="button" tabindex="0" @click="cerrarSesion" @keydown.enter="cerrarSesion">
               <q-icon name="o_logout" size="20px" class="nav-item-icono" />
-              <span v-if="!miniState" class="nav-item-label">Cerrar sesión</span>
-              <q-tooltip v-if="miniState" anchor="center right" self="center left" class="bg-brown-9 text-body2">Cerrar sesión</q-tooltip>
+              <span v-if="!miniState" class="nav-item-label">{{ tl.cerrarSesion }}</span>
+              <q-tooltip v-if="miniState" anchor="center right" self="center left" class="bg-brown-9 text-body2">{{ tl.cerrarSesion }}</q-tooltip>
             </div>
           </div>
         </div>
@@ -142,6 +145,7 @@
       :rutas-atajos="atajosBarra"
       :nombre="auth.user?.nombre || ''"
       :rol="etiquetaRol"
+      :ingles="enIngles"
       @salir="cerrarSesion"
     />
 
@@ -180,7 +184,7 @@
     <q-dialog v-model="dlgAyuda">
       <q-card class="caja-tema" style="min-width: 300px; max-width: 460px; width: 100%">
         <q-card-section>
-          <div class="text-h6 text-brown-9">Ayuda y soporte</div>
+          <div class="text-h6 text-brown-9">{{ tl.ayuda }}</div>
           <div class="text-caption text-grey-7">{{ etiquetaRol }}</div>
         </q-card-section>
         <q-card-section>
@@ -195,7 +199,7 @@
           </q-list>
         </q-card-section>
         <q-card-actions align="right" class="q-px-md q-pb-md">
-          <q-btn flat label="Cerrar" color="grey-8" no-caps v-close-popup />
+          <q-btn flat :label="tl.cerrar" color="grey-8" no-caps v-close-popup />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -210,16 +214,20 @@ import { useAuthStore } from '@/stores/auth'
 import { useCalidadStore } from '@/stores/calidad'
 import { useVerificacionStore } from '@/stores/verificacion'
 import { useAdministradorStore } from '@/stores/administrador'
+import { useCompradorStore } from '@/stores/comprador'
 import { api } from '@/boot/axios'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import BarraCelular from '@/components/BarraCelular.vue'
 import PanelAjustes from '@/components/PanelAjustes.vue'
+import SelectorIdioma from '@/components/SelectorIdioma.vue'
+import { idioma, alCambiarIdioma, cambiarIdioma, idiomaElegido } from '@/utils/idioma'
 import { textoFaltantes, motivoFaltantes } from '@/utils/datosFaltantes'
 
 const auth = useAuthStore()
 const calidad = useCalidadStore()
 const verificacion = useVerificacionStore()
 const admin = useAdministradorStore()
+const comprador = useCompradorStore()
 const route = useRoute()
 const router = useRouter()
 const $q = useQuasar()
@@ -303,8 +311,60 @@ function alternarMenu () {
 // grandes ni angostarse tanto que el texto de los items no entre.
 const anchoDrawer = computed(() => Math.min(268, Math.max(230, $q.screen.width * 0.78)))
 
+// Textos del panel: en inglés solo para el comprador que lo eligió
+const TEXTOS_PANEL = {
+  es: {
+    notificaciones: 'Notificaciones',
+    pendiente: 'Lo que tienes pendiente',
+    alDia: 'Estás al día: no tienes nada pendiente.',
+    tienesAvisos: n => `Tienes ${n} ${n === 1 ? 'aviso' : 'avisos'}`,
+    masN: n => `y ${n} más…`,
+    ajustes: 'Ajustes',
+    miCuenta: 'Mi cuenta',
+    cerrarSesion: 'Cerrar sesión',
+    ayuda: 'Ayuda y soporte',
+    cerrar: 'Cerrar',
+    ahora: 'ahora',
+    haceMin: m => `hace ${m} min`,
+    haceH: h => `hace ${h} h`,
+    hoy: 'hoy',
+    ayer: 'ayer',
+    comprador: 'Comprador',
+    menuComprador: [
+      { label: 'Café disponible', detalle: 'Lotes verificados', corto: 'Café' },
+      { label: 'Mis pedidos', detalle: 'Lo que pediste', corto: 'Pedidos' },
+      { label: 'Mis compras', detalle: 'Envío y documentos', corto: 'Compras' }
+    ]
+  },
+  en: {
+    notificaciones: 'Notifications',
+    pendiente: 'What needs your attention',
+    alDia: "You're all caught up.",
+    tienesAvisos: n => `You have ${n} ${n === 1 ? 'notice' : 'notices'}`,
+    masN: n => `and ${n} more…`,
+    ajustes: 'Settings',
+    miCuenta: 'My account',
+    cerrarSesion: 'Sign out',
+    ayuda: 'Help and support',
+    cerrar: 'Close',
+    ahora: 'now',
+    haceMin: m => `${m} min ago`,
+    haceH: h => `${h} h ago`,
+    hoy: 'today',
+    ayer: 'yesterday',
+    comprador: 'Buyer',
+    menuComprador: [
+      { label: 'Available coffee', detalle: 'Verified lots', corto: 'Coffee' },
+      { label: 'My requests', detalle: 'What you asked for', corto: 'Requests' },
+      { label: 'My purchases', detalle: 'Shipment and documents', corto: 'Purchases' }
+    ]
+  }
+}
+const enIngles = computed(() => auth.rol === 'comprador' && idioma.value === 'en')
+const tl = computed(() => TEXTOS_PANEL[enIngles.value ? 'en' : 'es'])
+
 const etiquetaRol = computed(() => {
-  const nombres = { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador' }
+  const nombres = { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador', comprador: tl.value.comprador }
   return nombres[auth.rol] || ''
 })
 
@@ -322,6 +382,7 @@ const itemsMenu = computed(() => {
     return [
       { label: 'Panel', detalle: 'Usuarios y reportes', icono: 'dashboard', ruta: '/administrador', grupo: 1 },
       { label: 'Buscar lotes', detalle: 'Búsqueda general', icono: 'travel_explore', ruta: '/administrador/buscar', grupo: 1 },
+      { label: 'Pedidos', detalle: 'Pedidos de compradores', icono: 'shopping_bag', ruta: '/administrador/pedidos', grupo: 2, badge: admin.pedidosPendientes || null },
       { label: 'Reclamos', detalle: 'Reclamos de compradores', icono: 'support_agent', ruta: '/administrador/reclamos', grupo: 2, badge: admin.reclamosPendientes || null },
       { label: 'Exportación', detalle: 'Autorizar lotes verificados', icono: 'local_shipping', ruta: '/administrador/exportacion', grupo: 2, badge: admin.lotesParaExportar.length || null },
       { label: 'Auditoría', detalle: 'Historial de cambios', icono: 'history', ruta: '/administrador/auditoria', grupo: 3 },
@@ -335,6 +396,14 @@ const itemsMenu = computed(() => {
       { label: 'Observados', detalle: 'Con correcciones pedidas', icono: 'visibility', ruta: '/verificador/observados', grupo: 2 },
       { label: 'Verificados', detalle: 'Ya aprobados', icono: 'check_circle', ruta: '/verificador/verificados', grupo: 2 },
       { label: 'Rechazados', detalle: 'No aprobados', icono: 'cancel', ruta: '/verificador/rechazados', grupo: 2 }
+    ]
+  }
+  if (auth.rol === 'comprador') {
+    const [cafe, pedidos, compras] = tl.value.menuComprador
+    return [
+      { ...cafe, icono: 'local_cafe', ruta: '/comprador', grupo: 1 },
+      { ...pedidos, icono: 'shopping_bag', ruta: '/comprador/pedidos', grupo: 1, badge: comprador.pedidosAbiertos || null },
+      { ...compras, icono: 'local_shipping', ruta: '/comprador/compras', grupo: 1 }
     ]
   }
   if (auth.rol !== 'productor') {
@@ -364,14 +433,15 @@ const EXTRAS_BARRA = {
   administrador: [{ label: 'Catálogos', icono: 'category', ruta: '/administrador/catalogos' }]
 }
 const itemsBarra = computed(() => [
-  ...itemsMenu.value.map(i => ({ ...i, corto: NOMBRES_CORTOS[i.ruta] })),
+  ...itemsMenu.value.map(i => ({ ...i, corto: i.corto || NOMBRES_CORTOS[i.ruta] })),
   ...(EXTRAS_BARRA[auth.rol] || [])
 ])
 // Los 4 accesos fijos de la barra por rol; lo demas va en "Más"
 const atajosBarra = computed(() => ({
   productor: ['/productor', '/productor/parcelas', '/productor/produccion', '/productor/calidad'],
   verificador: ['/verificador', '/verificador/pendientes', '/verificador/observados', '/verificador/verificados'],
-  administrador: ['/administrador', '/administrador/buscar', '/administrador/reclamos', '/administrador/exportacion']
+  administrador: ['/administrador', '/administrador/pedidos', '/administrador/reclamos', '/administrador/exportacion'],
+  comprador: ['/comprador', '/comprador/pedidos', '/comprador/compras']
 }[auth.rol] || itemsMenu.value.slice(0, 4).map(i => i.ruta)))
 
 // --- Campana de notificaciones (datos reales del backend) ---
@@ -410,7 +480,23 @@ const COLORES_NOTIFICACION = {
   reclamo_pendiente: 'deep-orange-7',
   lote_para_exportar: 'teal-7',
   copia_atrasada: 'indigo-6',
-  password_olvidada: 'purple-6'
+  password_olvidada: 'purple-6',
+  pedido_compra: 'teal-7',
+  pedido_muestra: 'brown-6',
+  oferta_aceptada: 'green-8',
+  pedido_respondido: 'blue-7',
+  pedido_ofertado: 'green-7',
+  pedido_enviada: 'indigo-6',
+  pedido_vendido: 'positive',
+  pedido_cerrado: 'grey-7',
+  reclamo_respondido: 'deep-orange-6',
+  cafe_nuevo: 'amber-9',
+  interes_comprador: 'teal-7',
+  cafe_recibido: 'green-7',
+  envio_listo_transporte: 'grey-7',
+  envio_en_transito: 'blue-7',
+  envio_en_aduana: 'orange-8',
+  envio_entregado: 'positive'
 }
 const colorNotificacion = tipo => COLORES_NOTIFICACION[tipo] || 'brown-7'
 
@@ -423,13 +509,13 @@ function cuandoNotificacion (n) {
   const ayer = new Date(ahora.getTime() - 24 * 3600 * 1000)
   if (!n.solo_dia) {
     const minutos = Math.floor((ahora - f) / 60000)
-    if (minutos < 1) return 'ahora'
-    if (minutos < 60) return `hace ${minutos} min`
-    if (minutos < 24 * 60) return `hace ${Math.floor(minutos / 60)} h`
+    if (minutos < 1) return tl.value.ahora
+    if (minutos < 60) return tl.value.haceMin(minutos)
+    if (minutos < 24 * 60) return tl.value.haceH(Math.floor(minutos / 60))
   }
-  if (dia(f) === dia(ahora)) return 'hoy'
-  if (dia(f) === dia(ayer)) return 'ayer'
-  return f.toLocaleDateString('es-BO', { timeZone: 'America/La_Paz', day: '2-digit', month: '2-digit', year: 'numeric' })
+  if (dia(f) === dia(ahora)) return tl.value.hoy
+  if (dia(f) === dia(ayer)) return tl.value.ayer
+  return f.toLocaleDateString(enIngles.value ? 'en-US' : 'es-BO', { timeZone: 'America/La_Paz', day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 onMounted(() => {
@@ -451,8 +537,35 @@ onMounted(() => {
   if (auth.rol === 'administrador') {
     admin.cargarReclamos('pendiente')
     admin.cargarLotesParaExportar()
+    admin.contarPedidosPendientes().catch(() => {})
+  }
+  if (auth.rol === 'comprador') {
+    comprador.cargarPedidos().catch(() => {})
+    sincronizarIdiomaComprador()
   }
 })
+
+// Si en este navegador todavía no eligió idioma, se usa el de su cuenta;
+// si ya eligió uno distinto, ese pasa a ser el de su cuenta.
+function sincronizarIdiomaComprador () {
+  const deLaCuenta = auth.user?.idioma
+  if (deLaCuenta !== 'es' && deLaCuenta !== 'en') return
+  if (!idiomaElegido()) {
+    if (deLaCuenta !== idioma.value) cambiarIdioma(deLaCuenta)
+  } else if (deLaCuenta !== idioma.value) {
+    comprador.guardarIdioma(idioma.value)
+    auth.guardarUsuario({ ...auth.user, idioma: idioma.value })
+  }
+}
+
+// El comprador cambia de idioma: se guarda en su cuenta (sus correos y su
+// campana llegan en ese idioma) y la campana se vuelve a cargar
+const dejarDeEscucharIdioma = alCambiarIdioma((nuevo) => {
+  if (auth.rol !== 'comprador') return
+  if (auth.user) auth.guardarUsuario({ ...auth.user, idioma: nuevo })
+  comprador.guardarIdioma(nuevo).then(() => cargarNotificaciones())
+})
+onBeforeUnmount(dejarDeEscucharIdioma)
 
 function esRutaActual (ruta) {
   // "ruta" puede traer un query string pegado (ej. "/productor/calidad?seccion=alertas"),
@@ -556,13 +669,13 @@ async function revisarDatosFaltantes () {
   $q.notify({
     type: 'warning',
     icon: 'warning_amber',
-    message: textoFaltantes(faltantes) + '.',
-    caption: motivoFaltantes(auth.rol),
+    message: textoFaltantes(faltantes, enIngles.value) + '.',
+    caption: motivoFaltantes(auth.rol, enIngles.value),
     timeout: 10000,
     position: 'top',
     actions: [
-      { label: 'Agregar ahora', color: 'brown-9', noCaps: true, handler: () => abrirAjustes(faltantes[0]) },
-      { label: 'Después', color: 'brown-9', noCaps: true }
+      { label: enIngles.value ? 'Add now' : 'Agregar ahora', color: 'brown-9', noCaps: true, handler: () => abrirAjustes(faltantes[0]) },
+      { label: enIngles.value ? 'Later' : 'Después', color: 'brown-9', noCaps: true }
     ]
   })
 }
@@ -571,7 +684,7 @@ onMounted(() => { setTimeout(revisarDatosFaltantes, 1200) })
 
 async function cerrarSesion () {
   await auth.logout()
-  router.push('/login')
+  router.push('/')
 }
 
 // --- Color del sistema (solo Administrador, afecta a todos) ---
@@ -640,6 +753,7 @@ const ayudaPorRol = {
     { icono: 'agriculture', titulo: 'Registrar una cosecha', texto: 'En "Producción" → "Registrar cosecha". Se genera un código de lote único automáticamente.' },
     { icono: 'eco', titulo: 'Diagnóstico de plagas', texto: 'En "Calidad" subí una foto de la hoja o el fruto, la IA te dice si hay signos de enfermedad.' },
     { icono: 'verified', titulo: 'Solicitar verificación', texto: 'En "Producción", cada lote tiene un botón "Solicitar verificación" para que el Verificador lo revise.' },
+    { icono: 'storefront', titulo: 'Compradores interesados', texto: 'En tu Inicio ves cuántos compradores pidieron tus lotes o una muestra, de qué países, y qué dijeron cuando les llegó.' },
     { icono: 'support_agent', titulo: '¿Problemas?', texto: 'Contactá al administrador del sistema desde tu institución o asociación cafetalera.' }
   ],
   verificador: [
@@ -648,14 +762,29 @@ const ayudaPorRol = {
     { icono: 'rule', titulo: 'Resolver una solicitud', texto: 'Elegí "Verificado", "Observado" (si falta corregir algo) o "Rechazado", y dejá una observación si corresponde.' },
     { icono: 'history', titulo: 'Mi historial', texto: 'En este menú de ajustes podés ver todas las verificaciones que vos mismo resolviste.' }
   ],
+  comprador: [
+    { icono: 'local_cafe', titulo: 'Buscar café', texto: 'En "Café disponible" filtra por departamento, proceso, altura o puntaje. "Ver su historia" te muestra la parcela, cada etapa y la calidad.' },
+    { icono: 'notifications_active', titulo: 'Avisos de café nuevo', texto: 'Con los filtros puestos, aprieta "Avísame cuando haya café así": cuando se verifique un lote así, te llega a la campana y al correo.' },
+    { icono: 'science', titulo: 'Muestra u oferta', texto: 'En "Me interesa" pide una muestra o el lote. La cooperativa te manda su oferta con precio y entrega; la aceptas en "Mis pedidos".' },
+    { icono: 'local_shipping', titulo: 'Seguir tu compra', texto: 'En "Mis compras" ves dónde está, cuándo llega, bajas sus documentos y la ubicación de la parcela (EUDR), y nos dices cómo te llegó.' },
+    { icono: 'support_agent', titulo: '¿Algún problema?', texto: 'En "Mis compras", "Tengo un problema" le llega a la cooperativa; te responde ahí y por correo.' }
+  ],
+  compradorEn: [
+    { icono: 'local_cafe', titulo: 'Find coffee', texto: 'In "Available coffee" filter by region, process, altitude or score. "See its story" shows the plot, every step and the quality.' },
+    { icono: 'notifications_active', titulo: 'New coffee alerts', texto: 'With filters set, press "Alert me when there is coffee like this": when a lot like that is verified, you get it in the bell and by email.' },
+    { icono: 'science', titulo: 'Sample or offer', texto: 'In "I\'m interested" ask for a sample or the lot. The cooperative sends its offer with price and delivery terms; you accept it in "My requests".' },
+    { icono: 'local_shipping', titulo: 'Track your purchase', texto: 'In "My purchases" see where it is, when it arrives, download its documents and the plot location (EUDR), and tell us how it arrived.' },
+    { icono: 'support_agent', titulo: 'Any problem?', texto: 'In "My purchases", "I have a problem" reaches the cooperative; they reply there and by email.' }
+  ],
   administrador: [
+    { icono: 'shopping_bag', titulo: 'Pedidos de compradores', texto: 'En "Pedidos" ves lo que piden los compradores desde el catálogo. Contéstales, hazles una oferta con precio o mándales la muestra. Cuando aceptan, véndeles el lote con "Venderle".' },
     { icono: 'person_add', titulo: 'Aprobar cuentas nuevas', texto: 'En el Panel, las cuentas de productores recién registrados aparecen como "Pendientes" hasta que las apruebes.' },
     { icono: 'group_add', titulo: 'Crear Verificador/Administrador', texto: 'Esos 2 roles no se auto-registran: los creás vos mismo desde el Panel, botón "Crear cuenta".' },
     { icono: 'local_shipping', titulo: 'Autorizar exportación', texto: 'Un lote aparece en "Exportación" recién cuando el Verificador ya lo marcó como "Verificado".' },
     { icono: 'history', titulo: 'Auditoría', texto: 'Revisá el historial completo de cambios de cuentas y acciones del sistema en "Auditoría".' }
   ]
 }
-const ayudaRol = computed(() => ayudaPorRol[auth.rol] || [])
+const ayudaRol = computed(() => (enIngles.value ? ayudaPorRol.compradorEn : ayudaPorRol[auth.rol]) || [])
 </script>
 
 <style scoped>

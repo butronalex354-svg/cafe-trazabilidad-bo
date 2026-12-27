@@ -227,11 +227,12 @@ const TIPOS = [
   { label: 'Procesamiento y calidad', value: 'procesamiento' },
   { label: 'Verificación', value: 'verificacion' },
   { label: 'Exportación, envíos y reclamos', value: 'exportacion' },
+  { label: 'Compradores y pedidos', value: 'compras' },
   { label: 'Copias de seguridad', value: 'respaldos' }
 ]
 
-const ROLES = { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador' }
-const COLORES_ROL = { productor: 'green-7', verificador: 'blue-7', administrador: 'brown-7' }
+const ROLES = { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador', comprador: 'Comprador' }
+const COLORES_ROL = { productor: 'green-7', verificador: 'blue-7', administrador: 'brown-7', comprador: 'teal-7' }
 
 // ---------- Filtros ----------
 const filtros = ref({ buscar: '', tipo: null, desde: '', hasta: '' })
@@ -320,6 +321,11 @@ const ACCIONES = {
   quitar_enlace_chofer: ['Enlace del chofer desactivado', 'location_disabled', 'grey-7'],
   subir_documento: ['Documento de exportación subido', 'upload_file', 'teal-7'],
   eliminar_documento: ['Documento de exportación eliminado', 'delete', 'negative'],
+  pedir_lote: ['Un comprador pidió un lote', 'shopping_bag', 'teal-7'],
+  cancelar_pedido: ['El comprador canceló su pedido', 'remove_shopping_cart', 'grey-7'],
+  responder_pedido: ['Pedido respondido', 'mark_chat_read', 'blue-7'],
+  cerrar_pedido: ['Pedido cerrado', 'block', 'grey-7'],
+  asignar_comprador: ['Lote vendido a un comprador', 'handshake', 'teal-7'],
   descargar_respaldo: ['Copia de seguridad descargada', 'backup', 'indigo-6']
 }
 

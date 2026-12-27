@@ -18,6 +18,7 @@ class Exportacion extends Model
         'pais_destino',
         'ciudad_destino',
         'comprador',
+        'comprador_id',
         'medio_transporte',
         'numero_guia',
         'enlace_seguimiento',
@@ -29,7 +30,14 @@ class Exportacion extends Model
         'token_chofer',
         'precio_productor_bs',
         'mostrar_precio',
+        'recibido_el',
+        'llegada',
+        'puntaje_comprador',
+        'comentario_comprador',
     ];
+
+    /** Lo que solo ven el comprador y la cooperativa (no la pagina publica del QR) */
+    public const PRIVADOS = ['comprador', 'comprador_id', 'comentario_comprador', 'llegada', 'recibido_el'];
 
     // El codigo del chofer es secreto: solo lo ve el Administrador
     protected $hidden = ['token_chofer'];
@@ -43,6 +51,8 @@ class Exportacion extends Model
         'lng_puerto' => 'float',
         'precio_productor_bs' => 'float',
         'mostrar_precio' => 'boolean',
+        'recibido_el' => 'datetime',
+        'puntaje_comprador' => 'float',
     ];
 
     public function getEnlaceChoferActivoAttribute(): bool
@@ -53,5 +63,12 @@ class Exportacion extends Model
     public function cosecha(): BelongsTo
     {
         return $this->belongsTo(Cosecha::class, 'cosecha_id');
+    }
+
+    // La cuenta del comprador al que se le vendio (si tiene cuenta en el
+    // sistema). "comprador" (texto) es el nombre que se muestra.
+    public function cuentaComprador(): BelongsTo
+    {
+        return $this->belongsTo(Comprador::class, 'comprador_id');
     }
 }

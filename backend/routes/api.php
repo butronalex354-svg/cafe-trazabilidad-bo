@@ -6,8 +6,10 @@ use App\Http\Controllers\Api\AlertaController;
 use App\Http\Controllers\Api\ArchivoController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CertificacionController;
+use App\Http\Controllers\Api\CatalogoCafeController;
 use App\Http\Controllers\Api\CatalogoController;
 use App\Http\Controllers\Api\ClimaController;
+use App\Http\Controllers\Api\CompradorController;
 use App\Http\Controllers\Api\ConfiguracionController;
 use App\Http\Controllers\Api\ControlCalidadController;
 use App\Http\Controllers\Api\CosechaController;
@@ -19,6 +21,7 @@ use App\Http\Controllers\Api\InventarioController;
 use App\Http\Controllers\Api\NotificacionController;
 use App\Http\Controllers\Api\ObservacionController;
 use App\Http\Controllers\Api\ParcelaController;
+use App\Http\Controllers\Api\PedidoCompraController;
 use App\Http\Controllers\Api\PasswordOlvidadaController;
 use App\Http\Controllers\Api\ProductorController;
 use App\Http\Controllers\Api\RecomendacionController;
@@ -29,33 +32,39 @@ use Illuminate\Support\Facades\Route;
 
 // throttle:6,1 = maximo 6 intentos por minuto por IP, contra fuerza bruta
 // en el login y spam de registros. Laravel responde 429 al superarlo.
-Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:6,1');
-Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:6,1');
+// El tercer valor (login, catalogo...) es el nombre del contador: cada ruta
+// cuenta aparte. Sin el, todas compartian uno solo y mirar el catalogo
+// gastaba los intentos del login.
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:6,1,registro');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:6,1,login');
 // "¿Olvidaste tu contraseña?": el pedido le llega al Administrador
-Route::post('/password/olvide', [PasswordOlvidadaController::class, 'pedir'])->middleware('throttle:3,1');
+Route::post('/password/olvide', [PasswordOlvidadaController::class, 'pedir'])->middleware('throttle:3,1,olvide');
 
 // Login con Google (navegacion de pagina completa, no JSON -- ver GoogleAuthController).
-Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect'])->middleware('throttle:10,1');
-Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->middleware('throttle:10,1');
+Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect'])->middleware('throttle:10,1,google');
+Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->middleware('throttle:10,1,google');
 
 // Modulo 7 - Exportacion (RF18-22): pagina publica del Comprador, sin login.
 Route::get('/trazabilidad/{codigo}', [TrazabilidadController::class, 'porCodigo']);
+// Catalogo del cafe verificado: lo que ve cualquiera en el inicio, sin cuenta ni codigo
+Route::get('/catalogo', [CatalogoCafeController::class, 'index'])->middleware('throttle:60,1,catalogo');
+Route::get('/catalogo/filtros', [CatalogoCafeController::class, 'filtros'])->middleware('throttle:60,1,catalogo');
 Route::post('/trazabilidad/{codigo}/reclamos', [TrazabilidadController::class, 'registrarReclamo']);
 // Donde esta el lote ahora, el camino que falta y la hora estimada de llegada
-Route::get('/trazabilidad/{codigo}/seguimiento', [SeguimientoController::class, 'porCodigo'])->middleware('throttle:60,1');
-Route::get('/trazabilidad/{codigo}/documentos/{id}', [DocumentoExportacionController::class, 'descargarPublico'])->middleware('throttle:30,1');
-Route::get('/trazabilidad/{codigo}/certificaciones/{id}', [CertificacionController::class, 'descargarPublico'])->middleware('throttle:30,1');
+Route::get('/trazabilidad/{codigo}/seguimiento', [SeguimientoController::class, 'porCodigo'])->middleware('throttle:60,1,seguimiento');
+Route::get('/trazabilidad/{codigo}/documentos/{id}', [DocumentoExportacionController::class, 'descargarPublico'])->middleware('throttle:30,1,descargas');
+Route::get('/trazabilidad/{codigo}/certificaciones/{id}', [CertificacionController::class, 'descargarPublico'])->middleware('throttle:30,1,descargas');
 
 // Celular del chofer: comparte su GPS con el enlace que le paso el Administrador (sin cuenta)
-Route::get('/chofer/{token}', [SeguimientoController::class, 'chofer'])->middleware('throttle:30,1');
-Route::post('/chofer/{token}/posiciones', [SeguimientoController::class, 'guardarPosiciones'])->middleware('throttle:30,1');
+Route::get('/chofer/{token}', [SeguimientoController::class, 'chofer'])->middleware('throttle:30,1,chofer');
+Route::post('/chofer/{token}/posiciones', [SeguimientoController::class, 'guardarPosiciones'])->middleware('throttle:30,1,chofer');
 
 // cuenta.activa: corta la sesion si el Administrador desactivo la cuenta.
 // rol:...: guardia central de roles (app/Http/Middleware/VerificarRol.php).
 // password.propia: con contraseña temporal (puesta por el Administrador)
 // solo se permite /me, /me/password y /logout hasta que la persona cree la suya.
 Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(function () {
-    // Comunes a los 3 roles
+    // Comunes a todos los roles
     Route::get('/me', [AuthController::class, 'me']);
     Route::put('/me', [AuthController::class, 'actualizarCuenta']);
     Route::put('/me/preferencias', [AuthController::class, 'actualizarPreferencias']);
@@ -106,6 +115,28 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         // Modulo 6 - Verificacion: lo que pide el productor
         Route::post('/cosechas/{id}/solicitar-verificacion', [VerificacionController::class, 'solicitar']);
         Route::get('/productor/historial-verificaciones', [VerificacionController::class, 'historialProductor']);
+
+        // Que compradores se interesaron en su cafe y como les llego (sin sus datos privados)
+        Route::get('/productor/compradores', [ProductorController::class, 'interesCompradores']);
+    });
+
+    // Comprador (cliente): pedir cafe del catalogo y seguir lo que compro
+    Route::middleware('rol:comprador')->group(function () {
+        Route::get('/comprador/pedidos', [CompradorController::class, 'pedidos']);
+        Route::post('/comprador/pedidos', [CompradorController::class, 'pedir'])->middleware('throttle:10,1,pedir');
+        Route::put('/comprador/pedidos/{id}/cancelar', [CompradorController::class, 'cancelar']);
+        Route::put('/comprador/pedidos/{id}/aceptar', [CompradorController::class, 'aceptar']);
+        Route::put('/comprador/pedidos/{id}/muestra-recibida', [CompradorController::class, 'muestraRecibida']);
+        Route::put('/comprador/idioma', [CompradorController::class, 'idioma']);
+        Route::get('/comprador/compras', [CompradorController::class, 'compras']);
+        Route::put('/comprador/compras/{id}/recibido', [CompradorController::class, 'recibido']);
+        Route::post('/comprador/compras/{id}/reclamos', [CompradorController::class, 'reclamar'])->middleware('throttle:10,1,reclamar');
+        Route::get('/comprador/compras/{id}/parcela', [CompradorController::class, 'parcelaGeojson'])->middleware('throttle:30,1,descargas');
+        Route::get('/comprador/compras/{id}/documentos/{documento}', [CompradorController::class, 'descargarDocumento'])->middleware('throttle:30,1,descargas');
+        // "Avisame cuando haya cafe asi"
+        Route::get('/comprador/avisos', [CompradorController::class, 'avisos']);
+        Route::post('/comprador/avisos', [CompradorController::class, 'crearAviso'])->middleware('throttle:20,1,avisos');
+        Route::delete('/comprador/avisos/{id}', [CompradorController::class, 'borrarAviso']);
     });
 
     // Modulo 6 - Verificacion (RF14-17): rol Verificador
@@ -131,14 +162,14 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         Route::put('/administrador/usuarios/{id}/reactivar', [AdministradorController::class, 'reactivarUsuario']);
         // throttle: la confirmacion pide la contraseña del administrador; asi
         // no se puede probar muchas seguidas si alguien encuentra la sesion abierta.
-        Route::put('/administrador/usuarios/{id}/password', [AdministradorController::class, 'restablecerPassword'])->middleware('throttle:6,1');
+        Route::put('/administrador/usuarios/{id}/password', [AdministradorController::class, 'restablecerPassword'])->middleware('throttle:6,1,password');
         Route::delete('/administrador/usuarios/{id}', [AdministradorController::class, 'eliminarUsuario']);
         Route::put('/administrador/usuarios/{id}/rol', [AdministradorController::class, 'cambiarRol']);
         Route::get('/administrador/reportes', [AdministradorController::class, 'reportes']);
         Route::get('/administrador/auditoria', [AdministradorController::class, 'auditoria']);
         // Archivo: todo lo hecho en un dia/mes/año, y la copia de seguridad completa (pide la contraseña del admin)
         Route::get('/administrador/archivo', [ArchivoController::class, 'periodo']);
-        Route::post('/administrador/respaldo', [ArchivoController::class, 'respaldo'])->middleware('throttle:3,1');
+        Route::post('/administrador/respaldo', [ArchivoController::class, 'respaldo'])->middleware('throttle:3,1,respaldo');
         Route::get('/administrador/lotes-para-exportar', [AdministradorController::class, 'lotesParaExportar']);
         Route::put('/administrador/lotes/{id}/autorizar-exportacion', [AdministradorController::class, 'autorizarExportacion']);
         Route::get('/administrador/lotes-exportados', [AdministradorController::class, 'lotesExportados']);
@@ -152,6 +183,11 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         Route::post('/administrador/lotes/{id}/documentos', [DocumentoExportacionController::class, 'store']);
         Route::delete('/administrador/documentos/{id}', [DocumentoExportacionController::class, 'destroy']);
         Route::get('/administrador/documentos/{id}/archivo', [DocumentoExportacionController::class, 'descargar']);
+        // Pedidos de los compradores y a que cuenta se le vendio cada lote
+        Route::get('/administrador/pedidos', [PedidoCompraController::class, 'index']);
+        Route::put('/administrador/pedidos/{id}/responder', [PedidoCompraController::class, 'responder']);
+        Route::get('/administrador/compradores', [PedidoCompraController::class, 'compradores']);
+        Route::put('/administrador/lotes/{id}/comprador', [PedidoCompraController::class, 'asignarComprador']);
         Route::get('/administrador/reclamos', [AdministradorController::class, 'reclamos']);
         Route::put('/administrador/reclamos/{id}/atender', [AdministradorController::class, 'atenderReclamo']);
         Route::get('/administrador/lotes/buscar', [AdministradorController::class, 'buscarLotes']);

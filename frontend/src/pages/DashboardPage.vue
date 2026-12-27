@@ -81,6 +81,61 @@
             <q-item-section side><q-icon name="chevron_right" /></q-item-section>
           </q-item>
         </q-list>
+
+        <!-- Compradores interesados en su café (sin nombres ni contactos) -->
+        <div id="compradores" ref="seccionCompradores" class="q-mt-lg">
+          <div class="text-subtitle2 text-brown-8 q-mb-xs">Compradores interesados en tu café</div>
+          <div class="text-caption text-grey-7 q-mb-sm">
+            Cuántos compradores pidieron tus lotes o una muestra, de qué países, y qué dijeron al recibirlo.
+            La cooperativa es la que vende: aquí solo ves cómo le va a tu café.
+          </div>
+
+          <div v-if="cargandoInteres" class="row justify-center q-pa-md"><q-spinner-dots size="30px" color="brown-6" /></div>
+          <div v-else-if="!interes.length" class="empty-state empty-state--chico">
+            <q-icon name="storefront" size="30px" color="brown-6" />
+            <div class="text-caption text-grey-8 q-mt-xs">
+              Todavía ningún comprador pidió tus lotes. Cuando un lote tuyo esté verificado aparece en el catálogo
+              y los compradores pueden pedirlo.
+            </div>
+          </div>
+          <div v-else class="interes">
+            <q-card v-for="l in interes" :key="l.id" flat bordered class="interes__lote">
+              <q-card-section class="q-pa-sm">
+                <div class="row items-center no-wrap q-gutter-x-sm">
+                  <q-icon name="local_cafe" color="brown-7" size="22px" />
+                  <div class="col">
+                    <div class="text-body2 text-weight-medium text-brown-9">{{ l.variedad }} · {{ l.codigo }}</div>
+                    <div class="text-caption text-grey-7">{{ l.parcela }}</div>
+                  </div>
+                </div>
+                <div class="row q-gutter-xs q-mt-xs">
+                  <q-badge v-if="l.pedidos" color="amber-8">
+                    <q-icon name="shopping_bag" size="12px" class="q-mr-xs" />{{ l.pedidos === 1 ? '1 pedido' : `${l.pedidos} pedidos` }}<template v-if="l.pedidos_abiertos"> ({{ l.pedidos_abiertos }} en curso)</template>
+                  </q-badge>
+                  <q-badge v-if="l.muestras" color="purple-6">
+                    <q-icon name="science" size="12px" class="q-mr-xs" />{{ l.muestras === 1 ? '1 muestra' : `${l.muestras} muestras` }}
+                  </q-badge>
+                  <q-badge v-for="pais in l.paises" :key="pais" outline color="brown-7">{{ pais }}</q-badge>
+                </div>
+                <div v-if="l.puntajes_muestras?.length" class="text-caption text-grey-8 q-mt-xs">
+                  <q-icon name="emoji_events" size="14px" color="amber-8" />
+                  Puntaje que le dieron a la muestra: <b>{{ l.puntajes_muestras.map(n => formatoPuntaje(n)).join(', ') }}</b>
+                </div>
+                <div v-if="l.exportado" class="llegada q-mt-xs" :class="l.exportado.llegada === 'con_problemas' ? 'llegada--mal' : (l.exportado.recibido_el ? 'llegada--bien' : '')">
+                  <q-icon :name="!l.exportado.recibido_el ? 'local_shipping' : (l.exportado.llegada === 'con_problemas' ? 'report_problem' : 'thumb_up')" size="16px" />
+                  <span>
+                    Vendido a {{ [l.exportado.ciudad, l.exportado.pais].filter(Boolean).join(', ') }}.
+                    <template v-if="!l.exportado.recibido_el">Va en camino.</template>
+                    <template v-else-if="l.exportado.llegada === 'con_problemas'">Le llegó con problemas: la cooperativa lo está viendo.</template>
+                    <template v-else>¡Le llegó bien!</template>
+                    <template v-if="l.exportado.puntaje_comprador !== null && l.exportado.puntaje_comprador !== undefined"> Su cata: <b>{{ formatoPuntaje(l.exportado.puntaje_comprador) }} puntos</b>.</template>
+                    <template v-if="l.exportado.comentario"> «{{ l.exportado.comentario }}»</template>
+                  </span>
+                </div>
+              </q-card-section>
+            </q-card>
+          </div>
+        </div>
       </template>
     </template>
 
@@ -94,8 +149,9 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api } from '@/boot/axios'
 import { useAuthStore } from '@/stores/auth'
 import { useProduccionStore } from '@/stores/produccion'
 import { aFecha } from '@/utils/fechas'
@@ -103,10 +159,38 @@ import { aFecha } from '@/utils/fechas'
 const auth = useAuthStore()
 const produccion = useProduccionStore()
 const router = useRouter()
+const route = useRoute()
 const cargando = ref(true)
 
+// Lo que piden los compradores de sus lotes
+const interes = ref([])
+const cargandoInteres = ref(false)
+const seccionCompradores = ref(null)
+
+async function cargarInteres () {
+  cargandoInteres.value = true
+  try {
+    const { data } = await api.get('/productor/compradores')
+    interes.value = data
+  } catch {
+    interes.value = []
+  } finally {
+    cargandoInteres.value = false
+  }
+}
+
+const formatoPuntaje = n => Number(n).toLocaleString('es-BO', { maximumFractionDigits: 2 })
+
+// Desde la campana llega con ?seccion=compradores: se baja hasta ahí
+async function irASeccion () {
+  if (route.query.seccion !== 'compradores') return
+  await nextTick()
+  seccionCompradores.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+watch(() => route.query.seccion, irASeccion)
+
 const etiquetaRol = computed(() => {
-  const nombres = { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador' }
+  const nombres = { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador', comprador: 'Comprador' }
   return nombres[auth.rol] || ''
 })
 
@@ -135,8 +219,9 @@ const parcelasSinCosechas = computed(() => produccion.parcelas.filter(p => !p.co
 onMounted(async () => {
   if (auth.rol === 'productor') {
     cargando.value = true
-    await Promise.all([produccion.cargarPerfil(), produccion.cargarParcelas(), produccion.cargarCosechas()])
+    await Promise.all([produccion.cargarPerfil(), produccion.cargarParcelas(), produccion.cargarCosechas(), cargarInteres()])
     cargando.value = false
+    irASeccion()
   }
 })
 </script>
@@ -182,6 +267,38 @@ onMounted(async () => {
 .lista-avisos {
   background: linear-gradient(135deg, #fffaf0 0%, #fbe9cc 100%);
   border-color: rgba(224, 168, 74, 0.4) !important;
+}
+
+.interes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+.interes__lote {
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fffaf0 0%, #fbe9cc 100%);
+  border-color: rgba(224, 168, 74, 0.4) !important;
+}
+.llegada {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: .8rem;
+  background: rgba(138, 90, 30, 0.08);
+  color: #5d4037;
+}
+.llegada--bien {
+  background: rgba(46, 125, 50, 0.12);
+  color: #1b5e20;
+}
+.llegada--mal {
+  background: rgba(198, 40, 40, 0.1);
+  color: #b71c1c;
+}
+.empty-state.empty-state--chico {
+  padding: 16px;
 }
 
 .empty-state {

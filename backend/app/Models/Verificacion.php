@@ -34,4 +34,14 @@ class Verificacion extends Model
     {
         return $this->belongsTo(User::class, 'verificador_id');
     }
+
+    protected static function booted(): void
+    {
+        // Lote recien aprobado: avisa a los compradores que buscaban un cafe asi
+        static::saved(function (Verificacion $v) {
+            if ($v->estado === 'verificado' && ($v->wasRecentlyCreated || $v->wasChanged('estado'))) {
+                AvisoCafe::revisarLoteNuevo((int) $v->cosecha_id);
+            }
+        });
+    }
 }

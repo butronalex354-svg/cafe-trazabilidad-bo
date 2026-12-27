@@ -81,7 +81,7 @@ class ProduccionTest extends TestCase
 
         $response = $this->actingAs($usuario, 'sanctum')->postJson('/api/cosechas', [
             'parcela_id' => $parcela->id,
-            'fecha' => now()->toDateString(),
+            'fecha' => now(config('app.zona_local'))->toDateString(),
             'cantidad' => 100,
             'variedad_cafe' => 'Caturra',
         ]);
@@ -129,7 +129,7 @@ class ProduccionTest extends TestCase
 
         $this->actingAs($usuario, 'sanctum')->postJson('/api/cosechas', [
             'parcela_id' => $parcela->id,
-            'fecha' => now()->toDateString(),
+            'fecha' => now(config('app.zona_local'))->toDateString(),
             'cantidad' => 50,
             'variedad_cafe' => 'Typica',
         ])->assertStatus(201);

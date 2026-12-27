@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Comprador;
 use App\Models\Productor;
 use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Facades\Socialite;
@@ -23,11 +25,20 @@ class GoogleAuthController extends Controller
         summary: 'Redirige a la pantalla de login de Google',
         description: 'Navegación de página completa (no JSON): el frontend hace window.location a esta URL.',
         tags: ['Autenticación'],
+        parameters: [new OA\Parameter(name: 'tipo', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['productor', 'comprador']), description: 'Si la cuenta es nueva: comprador o productor (por defecto)')],
         responses: [new OA\Response(response: 302, description: 'Redirección a accounts.google.com')]
     )]
-    public function redirect()
+    public function redirect(Request $request)
     {
-        return Socialite::driver('google')->stateless()->redirect();
+        $driver = Socialite::driver('google')->stateless();
+
+        // "Crear cuenta de comprador" con Google: Google devuelve este
+        // "state" tal cual en el callback, asi se sabe que cuenta crear.
+        if ($request->query('tipo') === 'comprador') {
+            $driver->with(['state' => 'comprador']);
+        }
+
+        return $driver->redirect();
     }
 
     /**
@@ -49,7 +60,7 @@ class GoogleAuthController extends Controller
         tags: ['Autenticación'],
         responses: [new OA\Response(response: 302, description: 'Redirección de vuelta al frontend con el token o un error')]
     )]
-    public function callback()
+    public function callback(Request $request)
     {
         $frontend = rtrim(config('services.google.frontend_url'), '/');
 
@@ -72,6 +83,23 @@ class GoogleAuthController extends Controller
                 // aprobada; si estaba pendiente/rechazada, sigue igual).
                 $usuario->update(['google_id' => $googleUser->getId()]);
             }
+        }
+
+        if (! $usuario && $request->query('state') === 'comprador') {
+            // Comprador nuevo: igual que el registro de comprador, entra al
+            // momento (el pais lo completa despues en Ajustes).
+            $usuario = DB::transaction(function () use ($googleUser) {
+                $usuario = User::create([
+                    'nombre' => $googleUser->getName() ?: $googleUser->getEmail(),
+                    'email' => $googleUser->getEmail(),
+                    'google_id' => $googleUser->getId(),
+                    'rol' => 'comprador',
+                    'estado' => 'aprobado',
+                ]);
+                Comprador::create(['usuario_id' => $usuario->id]);
+
+                return $usuario;
+            });
         }
 
         if (! $usuario) {

@@ -1,0 +1,562 @@
+<template>
+  <q-page class="q-pa-md pagina-tema">
+    <div class="text-h5 text-brown-9 q-mb-xs">{{ t.titulo }}</div>
+    <div class="text-caption text-grey-7 q-mb-md">{{ t.ayuda }}</div>
+
+    <div v-if="comprador.cargandoCompras && !comprador.compras.length" class="row justify-center q-pa-xl">
+      <q-spinner-dots size="40px" color="brown-7" />
+    </div>
+
+    <div v-else-if="!comprador.compras.length" class="caja-tema rounded-borders q-pa-lg text-center">
+      <q-icon name="local_shipping" size="40px" color="brown-6" />
+      <div class="text-subtitle1 text-brown-9 q-mt-sm">{{ t.vacioTitulo }}</div>
+      <div class="text-body2 text-grey-7">{{ t.vacioTexto }}</div>
+      <q-btn unelevated no-caps color="brown-8" icon="local_cafe" :label="t.verCafe" class="q-mt-md" to="/comprador" />
+    </div>
+
+    <q-card v-for="l in comprador.compras" v-else :key="l.id" flat bordered class="caja-tema compra q-mb-lg">
+      <q-card-section class="row items-start q-col-gutter-sm">
+        <div class="col-12 col-sm">
+          <div class="row items-center q-gutter-x-sm">
+            <div class="text-h6 text-brown-9">{{ l.variedad_cafe || t.cafe }}</div>
+            <q-chip dense square :color="estado(l).color" text-color="white" :icon="estado(l).icono">{{ estado(l).nombre }}</q-chip>
+          </div>
+          <div class="text-caption text-grey-7">
+            {{ l.codigo_trazabilidad }}<template v-if="lugarParcela(l.parcela)"> · {{ lugarParcela(l.parcela) }}</template>
+            <template v-if="l.parcela?.altitud_msnm"> · {{ num(l.parcela.altitud_msnm, 0) }} {{ t.msnm }}</template>
+          </div>
+          <div class="text-body2 text-grey-8 q-mt-xs">
+            <q-icon :name="l.exportacion?.medio_transporte === 'barco' ? 'directions_boat' : 'local_shipping'" size="18px" />
+            {{ t.medios[l.exportacion?.medio_transporte] || t.transporte }} {{ t.a }}
+            <b>{{ [l.exportacion?.ciudad_destino, l.exportacion?.pais_destino].filter(Boolean).join(', ') }}</b>
+            <template v-if="l.exportacion?.puerto_embarque"> · {{ t.salePor }} {{ l.exportacion.puerto_embarque }}</template>
+          </div>
+          <div v-if="l.exportacion?.numero_guia" class="text-caption text-grey-7">{{ t.contenedor }}: {{ l.exportacion.numero_guia }}</div>
+        </div>
+        <div class="col-12 col-sm-auto row q-gutter-sm items-start">
+          <q-btn v-if="l.exportacion?.enlace_seguimiento" outline no-caps color="brown-8" icon="open_in_new" :label="t.naviera" :href="l.exportacion.enlace_seguimiento" target="_blank" rel="noopener" />
+          <q-btn outline no-caps color="brown-8" icon="travel_explore" :label="t.verHistoria" :to="`/trazabilidad/${l.codigo_trazabilidad}`" />
+        </div>
+      </q-card-section>
+
+      <!-- ¿Cómo te llegó? -->
+      <q-card-section v-if="!l.exportacion?.recibido_el" class="q-pt-none">
+        <div class="llegada" :class="{ 'llegada--resaltada': entregado(l) }">
+          <q-icon :name="entregado(l) ? 'where_to_vote' : 'inventory'" size="26px" :color="entregado(l) ? 'green-8' : 'brown-6'" />
+          <div class="col">
+            <div class="text-subtitle2 text-brown-9">{{ entregado(l) ? t.llegoTitulo : t.cuandoLlegue }}</div>
+            <div class="text-caption text-grey-8">{{ t.llegoAyuda }}</div>
+          </div>
+          <q-btn :unelevated="entregado(l)" :outline="!entregado(l)" no-caps color="green-8" icon="task_alt" :label="t.yaMeLlego" @click="abrirRecibido(l)" />
+        </div>
+      </q-card-section>
+      <q-card-section v-else class="q-pt-none">
+        <div class="llegada" :class="l.exportacion.llegada === 'bien' ? 'llegada--bien' : 'llegada--problema'">
+          <q-icon :name="l.exportacion.llegada === 'bien' ? 'sentiment_satisfied' : 'report_problem'" size="26px" :color="l.exportacion.llegada === 'bien' ? 'green-8' : 'orange-9'" />
+          <div class="col">
+            <div class="text-subtitle2 text-brown-9">
+              {{ l.exportacion.llegada === 'bien' ? t.llegoBien : t.llegoProblemas }} · {{ fechaIdioma(l.exportacion.recibido_el) }}
+            </div>
+            <div class="text-caption text-grey-8">
+              <template v-if="l.exportacion.puntaje_comprador !== null">{{ t.tuPuntaje(num(l.exportacion.puntaje_comprador, 2)) }}</template>
+              <template v-if="l.exportacion.comentario_comprador"><template v-if="l.exportacion.puntaje_comprador !== null"> · </template>"{{ l.exportacion.comentario_comprador }}"</template>
+            </div>
+          </div>
+          <q-btn flat no-caps color="brown-8" icon="edit" :label="t.cambiar" @click="abrirRecibido(l)" />
+        </div>
+      </q-card-section>
+
+      <q-separator />
+
+      <q-card-section class="row q-col-gutter-lg">
+        <div class="col-12 col-md-7">
+          <MapaRutaEnvio
+            :parcela="l.parcela"
+            :envios="l.envios || []"
+            :exportacion="l.exportacion"
+            :etiqueta-estado="e => t.envios[e]?.nombre || e"
+            :formatear-fecha="f => fechaIdioma(f)"
+            :url-seguimiento="`/trazabilidad/${encodeURIComponent(l.codigo_trazabilidad)}/seguimiento`"
+            :idioma="idioma"
+            height="320px"
+          />
+        </div>
+
+        <div class="col-12 col-md-5">
+          <div class="text-subtitle2 text-brown-8 q-mb-xs">{{ t.suViaje }}</div>
+          <q-timeline v-if="l.envios?.length" color="brown-7" class="q-mt-none">
+            <q-timeline-entry
+              v-for="e in l.envios"
+              :key="e.id"
+              :title="t.envios[e.estado]?.nombre || e.estado"
+              :subtitle="fechaIdioma(e.fecha)"
+              :icon="ESTILO_ENVIO[e.estado]?.icono || 'local_shipping'"
+              :color="ESTILO_ENVIO[e.estado]?.color || 'grey-6'"
+            >
+              <div v-if="e.lugar" class="text-body2"><q-icon name="place" size="15px" color="brown-6" /> {{ e.lugar }}</div>
+              <div v-if="e.distancia_km" class="text-caption text-grey-7">
+                {{ e.medio === 'barco' ? t.porMar : t.porCarretera }}: {{ num(e.distancia_km, 0) }} km
+              </div>
+              <div v-if="e.nota" class="text-body2">{{ e.nota }}</div>
+            </q-timeline-entry>
+          </q-timeline>
+          <div v-else class="text-body2 text-grey-7 q-mb-md">{{ t.sinViaje }}</div>
+
+          <div class="text-subtitle2 text-brown-8 q-mt-md q-mb-xs">{{ t.documentos }}</div>
+          <q-list dense separator class="rounded-borders">
+            <!-- La ubicación de la parcela para la norma europea contra la deforestación -->
+            <q-item v-if="l.parcela?.ubicacion || l.parcela?.poligono" class="q-px-none">
+              <q-item-section avatar><q-icon name="map" color="teal-8" /></q-item-section>
+              <q-item-section>
+                <q-item-label>{{ t.parcelaArchivo }}</q-item-label>
+                <q-item-label caption>
+                  {{ t.parcelaAyuda }}
+                  <template v-if="l.parcela?.deforestacion === 'sin_deforestacion'"> · <span class="text-teal-8">{{ t.sinDeforestacion }}</span></template>
+                </q-item-label>
+              </q-item-section>
+              <q-item-section side>
+                <q-btn flat dense no-caps icon="download" color="teal-8" :label="t.bajar" :loading="bajandoParcela === l.id" @click="bajarParcela(l)" />
+              </q-item-section>
+            </q-item>
+            <q-item v-for="d in l.documentos || []" :key="d.id" class="q-px-none">
+              <q-item-section avatar><q-icon name="description" color="brown-7" /></q-item-section>
+              <q-item-section>
+                <q-item-label>{{ d.nombre || t.tiposDocumento[d.tipo] || d.tipo }}</q-item-label>
+                <q-item-label caption>
+                  {{ [d.entidad, d.numero ? 'N° ' + d.numero : '', d.fecha_emision ? fechaIdioma(d.fecha_emision) : ''].filter(Boolean).join(' · ') }}
+                  <q-badge v-if="!d.publico" color="brown-6" class="q-ml-xs">{{ t.soloParaTi }}</q-badge>
+                </q-item-label>
+              </q-item-section>
+              <q-item-section side>
+                <q-btn flat dense no-caps icon="download" color="brown-8" :label="t.bajar" :loading="bajando === d.id" @click="bajar(l, d)" />
+              </q-item-section>
+            </q-item>
+          </q-list>
+          <div v-if="!l.documentos?.length" class="text-caption text-grey-7 q-mt-xs">{{ t.sinDocumentos }}</div>
+
+          <!-- Reclamos -->
+          <div class="row items-center q-mt-md q-mb-xs">
+            <div class="text-subtitle2 text-brown-8">{{ t.reclamos }}</div>
+            <q-space />
+            <q-btn flat dense no-caps color="orange-9" icon="support_agent" :label="t.tengoProblema" @click="abrirReclamo(l)" />
+          </div>
+          <div v-if="!l.reclamos?.length" class="text-caption text-grey-7">{{ t.sinReclamos }}</div>
+          <div v-for="r in l.reclamos || []" :key="r.id" class="reclamo">
+            <div class="row items-center no-wrap">
+              <div class="text-caption text-grey-7 col">{{ fechaIdioma(r.created_at, true) }}</div>
+              <q-badge :color="r.estado === 'atendido' ? 'green-7' : 'amber-8'">{{ r.estado === 'atendido' ? t.atendido : t.pendiente }}</q-badge>
+            </div>
+            <div class="text-body2">{{ r.mensaje }}</div>
+            <div v-if="r.respuesta" class="reclamo__respuesta">
+              <div class="mensaje__quien">{{ t.cooperativa }}</div>
+              {{ r.respuesta }}
+            </div>
+          </div>
+
+          <div v-if="l.exportacion?.precio_productor_bs" class="text-caption text-grey-7 q-mt-md">
+            <q-icon name="payments" size="15px" /> {{ t.precioProductor(num(l.exportacion.precio_productor_bs, 2)) }}
+          </div>
+        </div>
+      </q-card-section>
+    </q-card>
+
+    <!-- "Ya me llegó" -->
+    <q-dialog v-model="dlgRecibido.abierto">
+      <q-card class="caja-tema dialogo">
+        <q-card-section class="row items-start no-wrap q-gutter-sm">
+          <q-avatar color="green-8" text-color="white" icon="task_alt" size="40px" />
+          <div class="col">
+            <div class="text-h6 text-brown-9">{{ t.recibidoTitulo }}</div>
+            <div class="text-caption text-grey-7">{{ dlgRecibido.lote?.codigo_trazabilidad }}</div>
+          </div>
+        </q-card-section>
+        <q-card-section class="q-pt-none">
+          <div class="column q-gutter-xs q-mb-md">
+            <q-radio v-model="dlgRecibido.llegada" val="bien" color="green-8" :label="t.opcionBien" />
+            <q-radio v-model="dlgRecibido.llegada" val="con_problemas" color="orange-9" :label="t.opcionProblemas" />
+          </div>
+          <q-input v-model.number="dlgRecibido.puntaje" type="number" min="0" max="100" step="0.25" outlined dense :label="t.puntajeLabel" :hint="t.puntajeHint" class="q-mb-md" />
+          <q-input
+            v-model="dlgRecibido.comentario"
+            type="textarea"
+            autogrow
+            outlined
+            dense
+            maxlength="1000"
+            :label="dlgRecibido.llegada === 'con_problemas' ? t.queProblema : t.comentarioLabel"
+            :placeholder="dlgRecibido.llegada === 'con_problemas' ? t.problemaEjemplo : t.comentarioEjemplo"
+          />
+          <div class="text-caption text-grey-7 q-mt-xs">
+            {{ dlgRecibido.llegada === 'con_problemas' ? t.seVuelveReclamo : t.loVen }}
+          </div>
+          <div v-if="dlgRecibido.error" class="text-negative text-caption q-mt-sm" role="alert">{{ dlgRecibido.error }}</div>
+        </q-card-section>
+        <q-card-actions align="right" class="q-px-md q-pb-md">
+          <q-btn flat no-caps color="grey-8" :label="t.volver" v-close-popup />
+          <q-btn unelevated no-caps color="green-8" icon="check" :label="t.guardar" :loading="dlgRecibido.guardando" @click="guardarRecibido" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- "Tengo un problema" -->
+    <q-dialog v-model="dlgReclamo.abierto">
+      <q-card class="caja-tema dialogo">
+        <q-card-section class="row items-start no-wrap q-gutter-sm">
+          <q-avatar color="orange-9" text-color="white" icon="support_agent" size="40px" />
+          <div class="col">
+            <div class="text-h6 text-brown-9">{{ t.reclamoTitulo }}</div>
+            <div class="text-caption text-grey-7">{{ dlgReclamo.lote?.codigo_trazabilidad }}</div>
+          </div>
+        </q-card-section>
+        <q-card-section class="q-pt-none">
+          <q-input v-model="dlgReclamo.mensaje" type="textarea" autogrow outlined dense maxlength="1000" :label="t.queProblema" :placeholder="t.problemaEjemplo" />
+          <div class="text-caption text-grey-7 q-mt-xs">{{ t.reclamoAyuda }}</div>
+          <div v-if="dlgReclamo.error" class="text-negative text-caption q-mt-sm" role="alert">{{ dlgReclamo.error }}</div>
+        </q-card-section>
+        <q-card-actions align="right" class="q-px-md q-pb-md">
+          <q-btn flat no-caps color="grey-8" :label="t.volver" v-close-popup />
+          <q-btn unelevated no-caps color="orange-9" icon="send" :label="t.enviar" :loading="dlgReclamo.guardando" @click="enviarReclamo" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+  </q-page>
+</template>
+
+<script setup>
+import { ref, reactive, onMounted } from 'vue'
+import { useQuasar } from 'quasar'
+import { useCompradorStore } from '@/stores/comprador'
+import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
+import { formatoNumero, lugarParcela } from '@/utils/cafe'
+import { mensajeDeError } from '@/utils/descargas'
+import { idioma, localeIdioma, useTextos, fechaIdioma } from '@/utils/idioma'
+
+const $q = useQuasar()
+const comprador = useCompradorStore()
+
+const t = useTextos({
+  es: {
+    titulo: 'Mis compras',
+    ayuda: 'El café que te vendieron: dónde está ahora, cuándo llega, todos sus documentos y cómo te llegó.',
+    vacioTitulo: 'Todavía no tienes compras',
+    vacioTexto: 'Cuando la cooperativa te venda un lote, aparece aquí con su viaje en vivo y sus documentos.',
+    verCafe: 'Ver el café disponible',
+    cafe: 'Café',
+    msnm: 'msnm',
+    medios: { camion: 'En camión', barco: 'En camión y barco' },
+    transporte: 'Transporte',
+    a: 'a',
+    salePor: 'sale por',
+    contenedor: 'Contenedor',
+    naviera: 'Naviera',
+    verHistoria: 'Ver su historia',
+    autorizada: 'Exportación autorizada',
+    llegoTitulo: 'Tu café llegó: ¿cómo lo recibiste?',
+    cuandoLlegue: 'Cuando te llegue, cuéntanos cómo vino',
+    llegoAyuda: 'La cooperativa y el productor ven si llegó bien y el puntaje que le diste.',
+    yaMeLlego: 'Ya me llegó',
+    llegoBien: 'Llegó bien',
+    llegoProblemas: 'Llegó con problemas',
+    tuPuntaje: p => `Tu puntaje: ${p}`,
+    cambiar: 'Cambiar',
+    suViaje: 'Su viaje',
+    porMar: 'Por mar',
+    porCarretera: 'Por carretera',
+    sinViaje: 'La exportación ya está autorizada. Cuando el camión salga, aquí ves cada paso.',
+    documentos: 'Documentos',
+    parcelaArchivo: 'Ubicación de la parcela (EUDR)',
+    parcelaAyuda: 'Archivo GeoJSON para la declaración de la norma europea contra la deforestación',
+    sinDeforestacion: 'Sin deforestación',
+    soloParaTi: 'Solo para ti',
+    bajar: 'Bajar',
+    sinDocumentos: 'Todavía no se subió ningún otro documento.',
+    reclamos: 'Reclamos',
+    tengoProblema: 'Tengo un problema',
+    sinReclamos: 'Si algo no está bien con este lote, cuéntaselo a la cooperativa aquí.',
+    atendido: 'Atendido',
+    pendiente: 'Pendiente',
+    cooperativa: 'La cooperativa',
+    precioProductor: p => `Al productor se le pagó ${p} Bs por quintal.`,
+    tiposDocumento: {
+      fitosanitario: 'Certificado fitosanitario',
+      certificado_origen: 'Certificado de origen',
+      declaracion_aduana: 'Declaración de exportación',
+      otro: 'Documento'
+    },
+    envios: {
+      listo_transporte: { nombre: 'Listo para viajar' },
+      en_transito: { nombre: 'En camino' },
+      en_aduana: { nombre: 'En aduana' },
+      entregado: { nombre: 'Entregado' }
+    },
+    recibidoTitulo: '¿Cómo te llegó el café?',
+    opcionBien: 'Llegó bien',
+    opcionProblemas: 'Llegó con problemas',
+    puntajeLabel: 'Tu puntaje de taza (opcional)',
+    puntajeHint: 'Escala SCA de 0 a 100',
+    comentarioLabel: 'Comentario (opcional)',
+    comentarioEjemplo: 'Por ejemplo: muy buen café, lo volvemos a pedir',
+    queProblema: '¿Qué pasó?',
+    problemaEjemplo: 'Por ejemplo: dos sacos llegaron mojados',
+    loVen: 'Lo que escribas lo ven la cooperativa y el productor.',
+    seVuelveReclamo: 'Le llega a la cooperativa como reclamo y te responde aquí. El productor también lo ve.',
+    reclamoTitulo: 'Tengo un problema con este lote',
+    reclamoAyuda: 'Le llega a la cooperativa; te responde aquí y por correo.',
+    faltaProblema: 'Cuéntanos qué problema tuvo.',
+    faltaMensaje: 'Cuéntanos qué pasó.',
+    puntajeMal: 'El puntaje va de 0 a 100.',
+    volver: 'Volver',
+    guardar: 'Guardar',
+    enviar: 'Enviar',
+    errorRed: 'No se pudo. Revisa tu conexión.',
+    errorBajar: 'No se pudo bajar el archivo.',
+    errorCarga: 'No se pudieron cargar tus compras. Revisa tu conexión.'
+  },
+  en: {
+    titulo: 'My purchases',
+    ayuda: 'The coffee you bought: where it is now, when it arrives, all its documents and how it arrived.',
+    vacioTitulo: 'You have no purchases yet',
+    vacioTexto: 'When the cooperative sells you a lot, it shows up here with its live journey and its documents.',
+    verCafe: 'See the available coffee',
+    cafe: 'Coffee',
+    msnm: 'masl',
+    medios: { camion: 'By truck', barco: 'By truck and ship' },
+    transporte: 'Transport',
+    a: 'to',
+    salePor: 'ships from',
+    contenedor: 'Container',
+    naviera: 'Shipping line',
+    verHistoria: 'See its story',
+    autorizada: 'Export authorized',
+    llegoTitulo: 'Your coffee arrived: how did you receive it?',
+    cuandoLlegue: 'When it arrives, tell us how it came',
+    llegoAyuda: 'The cooperative and the producer see whether it arrived well and the score you gave it.',
+    yaMeLlego: 'It arrived',
+    llegoBien: 'Arrived well',
+    llegoProblemas: 'Arrived with problems',
+    tuPuntaje: p => `Your score: ${p}`,
+    cambiar: 'Edit',
+    suViaje: 'Its journey',
+    porMar: 'By sea',
+    porCarretera: 'By road',
+    sinViaje: 'The export is authorized. When the truck leaves, you will see each step here.',
+    documentos: 'Documents',
+    parcelaArchivo: 'Plot location (EUDR)',
+    parcelaAyuda: 'GeoJSON file for the EU Deforestation Regulation due diligence statement',
+    sinDeforestacion: 'Deforestation-free',
+    soloParaTi: 'Only for you',
+    bajar: 'Download',
+    sinDocumentos: 'No other documents have been uploaded yet.',
+    reclamos: 'Claims',
+    tengoProblema: 'I have a problem',
+    sinReclamos: 'If something is wrong with this lot, tell the cooperative here.',
+    atendido: 'Answered',
+    pendiente: 'Pending',
+    cooperativa: 'The cooperative',
+    precioProductor: p => `The producer was paid Bs ${p} per quintal.`,
+    tiposDocumento: {
+      fitosanitario: 'Phytosanitary certificate',
+      certificado_origen: 'Certificate of origin',
+      declaracion_aduana: 'Export declaration',
+      otro: 'Document'
+    },
+    envios: {
+      listo_transporte: { nombre: 'Ready to ship' },
+      en_transito: { nombre: 'On its way' },
+      en_aduana: { nombre: 'In customs' },
+      entregado: { nombre: 'Delivered' }
+    },
+    recibidoTitulo: 'How did the coffee arrive?',
+    opcionBien: 'It arrived well',
+    opcionProblemas: 'It arrived with problems',
+    puntajeLabel: 'Your cupping score (optional)',
+    puntajeHint: 'SCA scale from 0 to 100',
+    comentarioLabel: 'Comment (optional)',
+    comentarioEjemplo: 'For example: great coffee, we will order again',
+    queProblema: 'What happened?',
+    problemaEjemplo: 'For example: two bags arrived wet',
+    loVen: 'What you write is seen by the cooperative and the producer.',
+    seVuelveReclamo: 'It reaches the cooperative as a claim and they reply here. The producer sees it too.',
+    reclamoTitulo: 'I have a problem with this lot',
+    reclamoAyuda: 'It reaches the cooperative; they reply here and by email.',
+    faltaProblema: 'Tell us what the problem was.',
+    faltaMensaje: 'Tell us what happened.',
+    puntajeMal: 'The score goes from 0 to 100.',
+    volver: 'Back',
+    guardar: 'Save',
+    enviar: 'Send',
+    errorRed: 'It did not work. Check your connection.',
+    errorBajar: 'The file could not be downloaded.',
+    errorCarga: 'Your purchases could not be loaded. Check your connection.'
+  }
+})
+
+const ESTILO_ENVIO = {
+  listo_transporte: { color: 'grey-7', icono: 'inventory_2' },
+  en_transito: { color: 'blue-7', icono: 'local_shipping' },
+  en_aduana: { color: 'orange-8', icono: 'fact_check' },
+  entregado: { color: 'positive', icono: 'check_circle' }
+}
+
+const num = (n, d = 1) => formatoNumero(n, d, localeIdioma.value)
+
+function entregado (l) {
+  return (l.envios || []).some(e => e.estado === 'entregado')
+}
+
+function estado (l) {
+  const ultimo = l.envios?.[l.envios.length - 1]
+  if (!ultimo) return { nombre: t.value.autorizada, color: 'teal-7', icono: 'task_alt' }
+  return { ...(ESTILO_ENVIO[ultimo.estado] || { color: 'grey-6', icono: 'local_shipping' }), nombre: t.value.envios[ultimo.estado]?.nombre || ultimo.estado }
+}
+
+const bajando = ref(null)
+async function bajar (l, d) {
+  bajando.value = d.id
+  try {
+    await comprador.descargarDocumento(l.id, d)
+  } catch (err) {
+    $q.notify({ type: 'negative', message: await mensajeDeError(err, t.value.errorBajar) })
+  } finally {
+    bajando.value = null
+  }
+}
+
+const bajandoParcela = ref(null)
+async function bajarParcela (l) {
+  bajandoParcela.value = l.id
+  try {
+    await comprador.descargarParcela(l)
+  } catch (err) {
+    $q.notify({ type: 'negative', message: await mensajeDeError(err, t.value.errorBajar) })
+  } finally {
+    bajandoParcela.value = null
+  }
+}
+
+const dlgRecibido = reactive({ abierto: false, lote: null, llegada: 'bien', puntaje: null, comentario: '', error: '', guardando: false })
+function abrirRecibido (l) {
+  const x = l.exportacion || {}
+  Object.assign(dlgRecibido, {
+    abierto: true,
+    lote: l,
+    llegada: x.llegada || 'bien',
+    puntaje: x.puntaje_comprador ?? null,
+    comentario: x.comentario_comprador || '',
+    error: '',
+    guardando: false
+  })
+}
+async function guardarRecibido () {
+  dlgRecibido.error = ''
+  const pt = dlgRecibido.puntaje
+  if (pt !== null && pt !== '' && (Number(pt) < 0 || Number(pt) > 100)) {
+    dlgRecibido.error = t.value.puntajeMal
+    return
+  }
+  if (dlgRecibido.llegada === 'con_problemas' && !dlgRecibido.comentario.trim()) {
+    dlgRecibido.error = t.value.faltaProblema
+    return
+  }
+  dlgRecibido.guardando = true
+  try {
+    const data = await comprador.recibido(dlgRecibido.lote.id, {
+      llegada: dlgRecibido.llegada,
+      puntaje: pt === '' ? null : pt,
+      comentario: dlgRecibido.comentario.trim()
+    })
+    $q.notify({ type: 'positive', icon: 'task_alt', message: data.message, timeout: 6000 })
+    dlgRecibido.abierto = false
+  } catch (err) {
+    dlgRecibido.error = err.response?.data?.message || t.value.errorRed
+  } finally {
+    dlgRecibido.guardando = false
+  }
+}
+
+const dlgReclamo = reactive({ abierto: false, lote: null, mensaje: '', error: '', guardando: false })
+function abrirReclamo (l) {
+  Object.assign(dlgReclamo, { abierto: true, lote: l, mensaje: '', error: '', guardando: false })
+}
+async function enviarReclamo () {
+  dlgReclamo.error = ''
+  if (!dlgReclamo.mensaje.trim()) {
+    dlgReclamo.error = t.value.faltaMensaje
+    return
+  }
+  dlgReclamo.guardando = true
+  try {
+    const data = await comprador.reclamar(dlgReclamo.lote.id, dlgReclamo.mensaje.trim())
+    $q.notify({ type: 'positive', icon: 'support_agent', message: data.message, timeout: 6000 })
+    dlgReclamo.abierto = false
+  } catch (err) {
+    dlgReclamo.error = err.response?.data?.message || t.value.errorRed
+  } finally {
+    dlgReclamo.guardando = false
+  }
+}
+
+onMounted(() => {
+  comprador.cargarCompras().catch(() => {
+    $q.notify({ type: 'negative', message: t.value.errorCarga })
+  })
+})
+</script>
+
+<style scoped>
+.compra {
+  border-radius: 16px;
+}
+.llegada {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(138, 90, 30, 0.06);
+  border: 1px dashed rgba(138, 90, 30, 0.35);
+}
+.llegada > .col {
+  flex: 1 1 220px;
+}
+.llegada--resaltada {
+  background: rgba(67, 160, 71, 0.1);
+  border: 1px solid rgba(67, 160, 71, 0.5);
+}
+.llegada--bien {
+  background: rgba(67, 160, 71, 0.08);
+  border: 1px solid rgba(67, 160, 71, 0.3);
+}
+.llegada--problema {
+  background: rgba(239, 108, 0, 0.08);
+  border: 1px solid rgba(239, 108, 0, 0.35);
+}
+.reclamo {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(239, 108, 0, 0.06);
+  margin-bottom: 8px;
+  white-space: pre-line;
+}
+.reclamo__respuesta {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(30, 136, 229, 0.1);
+  border-left: 3px solid #1e88e5;
+  font-size: .9rem;
+}
+.mensaje__quien {
+  font-size: .72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .4px;
+  opacity: .7;
+}
+.dialogo {
+  width: 100%;
+  max-width: 460px;
+  border-radius: 16px;
+}
+</style>

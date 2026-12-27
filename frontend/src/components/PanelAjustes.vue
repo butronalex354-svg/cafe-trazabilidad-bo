@@ -99,7 +99,7 @@
             </button>
             <q-slide-transition>
               <q-form v-if="campoEditando === 'telefono'" class="formulario formulario--dentro" novalidate @submit.prevent="guardarCampo">
-                <q-input v-model="valorCampo" v-bind="CAMPOS.telefono.input" outlined dense bg-color="white" autofocus :disable="guardandoCampo" />
+                <q-input v-model="valorCampo" v-bind="campoTelefono" outlined dense bg-color="white" autofocus :disable="guardandoCampo" />
                 <div v-if="errorCampo" class="formulario__error" role="alert">{{ errorCampo }}</div>
                 <div class="formulario__acciones">
                   <q-btn flat no-caps color="brown-8" label="Cancelar" :disable="guardandoCampo" @click="cerrarCampo" />
@@ -305,6 +305,51 @@
             </div>
           </template>
 
+          <!-- Comprador -->
+          <template v-else-if="usuario?.rol === 'comprador'">
+            <div class="filas q-mb-sm">
+              <template v-for="c in CAMPOS_COMPRADOR" :key="c.campo">
+                <button type="button" class="fila fila--boton" :class="{ 'fila--falta': falta(c.campo) }" :aria-expanded="campoEditando === c.campo" @click="abrirCampo(c.campo)">
+                  <span class="fila__icono"><q-icon :name="c.icono" size="20px" /></span>
+                  <span class="fila__texto">
+                    <strong>{{ c.titulo }}</strong>
+                    <span>{{ trabajo[c.campo] || (falta(c.campo) ? 'Sin registrar: agrégalo' : 'Sin anotar') }}</span>
+                  </span>
+                  <span v-if="campoEditando !== c.campo" class="fila__accion" :class="{ 'fila__accion--falta': falta(c.campo) }">
+                    {{ trabajo[c.campo] ? 'Cambiar' : 'Agregar' }}
+                  </span>
+                </button>
+                <q-slide-transition>
+                  <q-form v-if="campoEditando === c.campo" class="formulario formulario--dentro" novalidate @submit.prevent="guardarCampo">
+                    <q-input v-model="valorCampo" v-bind="CAMPOS[c.campo].input" outlined dense bg-color="white" autofocus :disable="guardandoCampo" />
+                    <div v-if="errorCampo" class="formulario__error" role="alert">{{ errorCampo }}</div>
+                    <div class="formulario__acciones">
+                      <q-btn flat no-caps color="brown-8" label="Cancelar" :disable="guardandoCampo" @click="cerrarCampo" />
+                      <q-btn type="submit" unelevated no-caps color="brown-8" label="Guardar" :loading="guardandoCampo" />
+                    </div>
+                  </q-form>
+                </q-slide-transition>
+              </template>
+            </div>
+            <div class="cifras cifras--3">
+              <button type="button" class="cifra cifra--boton" @click="ir('/comprador/pedidos')">
+                <q-icon name="o_shopping_bag" size="20px" class="cifra__icono" />
+                <div class="cifra__numero">{{ trabajo.pedidos_abiertos ?? 0 }}</div>
+                <div class="cifra__texto">Pedidos en curso</div>
+              </button>
+              <button type="button" class="cifra cifra--boton" @click="ir('/comprador/compras')">
+                <q-icon name="o_inventory_2" size="20px" class="cifra__icono" />
+                <div class="cifra__numero">{{ trabajo.compras ?? 0 }}</div>
+                <div class="cifra__texto">Compras</div>
+              </button>
+              <button type="button" class="cifra cifra--boton" @click="ir('/comprador/compras')">
+                <q-icon name="o_local_shipping" size="20px" class="cifra__icono" />
+                <div class="cifra__numero">{{ trabajo.en_camino ?? 0 }}</div>
+                <div class="cifra__texto">En camino</div>
+              </button>
+            </div>
+          </template>
+
           <!-- Administrador -->
           <template v-else-if="usuario?.rol === 'administrador'">
             <div class="cifras cifras--3">
@@ -469,7 +514,14 @@ const $q = useQuasar()
 const router = useRouter()
 const auth = useAuthStore()
 
-const ROLES = { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador' }
+const ROLES = { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador', comprador: 'Comprador' }
+const CAMPOS_COMPRADOR = [
+  { campo: 'empresa', icono: 'o_storefront', titulo: 'Empresa o cafetería' },
+  { campo: 'pais', icono: 'o_public', titulo: 'País' },
+  { campo: 'ciudad', icono: 'o_location_city', titulo: 'Ciudad' }
+]
+// El comprador puede ser de cualquier país: su celular va con el código de su país
+const esComprador = computed(() => auth.rol === 'comprador')
 const AVISOS = [
   { campo: 'notificar_plagas', icono: 'o_bug_report', titulo: 'Plagas y enfermedades', texto: 'Te avisa cuando la IA detecta algo en tus fotos' },
   { campo: 'notificar_stock', icono: 'o_inventory_2', titulo: 'Stock bajo', texto: 'Te avisa cuando un lote baja del mínimo en el inventario' }
@@ -493,7 +545,7 @@ const celularActual = computed(() => (resumen.value?.cuenta?.celular ?? usuario.
 const celularTexto = computed(() => {
   const t = celularActual.value
   if (!t) return 'Sin anotar'
-  return t.startsWith('+') ? t : `+591 ${t}`
+  return t.startsWith('+') || esComprador.value ? t : `+591 ${t}`
 })
 
 const cifrasProductor = computed(() => [
@@ -554,10 +606,16 @@ async function guardarCuenta (cambios) {
     acreditacion: u.acreditacion || '',
     ...cambios
   }
+  // Del comprador solo se manda lo que se cambió (empresa, país o ciudad)
+  const delComprador = {}
+  for (const c of ['empresa', 'pais', 'ciudad']) {
+    if (c in cambios) delComprador[c] = cambios[c]
+  }
   await auth.actualizarCuenta(datos.nombre, datos.email, {
     telefono: datos.telefono,
     entidad_verificadora: datos.entidad_verificadora,
-    acreditacion: datos.acreditacion
+    acreditacion: datos.acreditacion,
+    ...delComprador
   })
   await auth.cargarResumen().catch(() => {})
 }
@@ -598,15 +656,31 @@ const CAMPOS = {
   acreditacion: {
     nombre: 'Tu N° de acreditación',
     input: { label: 'N° de acreditación', maxlength: 100 }
+  },
+  empresa: {
+    nombre: 'Tu empresa',
+    input: { label: 'Empresa o cafetería', maxlength: 150, hint: 'Déjalo vacío si compras a tu nombre' }
+  },
+  pais: {
+    nombre: 'Tu país',
+    input: { label: 'País', maxlength: 80, hint: 'Por ejemplo Alemania' }
+  },
+  ciudad: {
+    nombre: 'Tu ciudad',
+    input: { label: 'Ciudad', maxlength: 120 }
   }
 }
+const campoTelefono = computed(() => esComprador.value
+  ? { label: 'Tu celular o WhatsApp', type: 'tel', maxlength: 20, autocomplete: 'tel', hint: 'Con el código de tu país, por ejemplo +49 151 2345678' }
+  : CAMPOS.telefono.input)
 const campoEditando = ref(null)
 const valorCampo = ref('')
 const errorCampo = ref('')
 const guardandoCampo = ref(false)
 
 function valorDe (campo) {
-  if (campo === 'telefono') return celularActual.value.replace(/^\+?591\s*/, '')
+  if (campo === 'telefono') return esComprador.value ? celularActual.value : celularActual.value.replace(/^\+?591\s*/, '')
+  if (['empresa', 'pais', 'ciudad'].includes(campo)) return trabajo.value[campo] || ''
   return usuario.value?.[campo] || ''
 }
 
@@ -632,12 +706,19 @@ function cerrarCampo () {
 async function guardarCampo () {
   const campo = campoEditando.value
   let valor = (valorCampo.value || '').trim()
-  if (campo === 'telefono') {
+  if (campo === 'telefono' && esComprador.value) {
+    if (!/^\+?[0-9][0-9 \-]{5,18}[0-9]$/.test(valor)) {
+      errorCampo.value = 'Escribe tu celular con el código de tu país, por ejemplo +49 151 2345678.'
+      return
+    }
+  } else if (campo === 'telefono') {
     valor = valor.replace(/[\s-]/g, '').replace(/^\+?591/, '')
     if (!/^\d{7,8}$/.test(valor)) {
       errorCampo.value = 'Escribe tu celular con 8 números (o 7 si es un fijo), por ejemplo 71234567.'
       return
     }
+  } else if (['empresa', 'ciudad'].includes(campo)) {
+    // se pueden dejar vacíos
   } else if (campo === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor)) {
     errorCampo.value = 'Escribe un correo válido, por ejemplo nombre@gmail.com.'
     return
@@ -880,6 +961,7 @@ function cuando (valor) {
 }
 .perfil__texto .perfil__rol--productor { background: #43a047; }
 .perfil__texto .perfil__rol--verificador { background: #1e88e5; }
+.perfil__texto .perfil__rol--comprador { background: #00897b; }
 .perfil__editar {
   color: var(--color-texto-suave);
 }

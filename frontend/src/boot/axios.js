@@ -2,6 +2,7 @@ import { boot } from 'quasar/wrappers'
 import axios from 'axios'
 import { getToken, getUser, clearAuth, updateStoredUser } from '@/utils/authStorage'
 import { BACKEND_URL } from '@/utils/backend'
+import { idioma } from '@/utils/idioma'
 
 const api = axios.create({ baseURL: `${BACKEND_URL}/api` })
 
@@ -10,6 +11,8 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+  // El servidor contesta al comprador en el idioma de su pantalla
+  config.headers['X-Idioma'] = idioma.value
   return config
 })
 
