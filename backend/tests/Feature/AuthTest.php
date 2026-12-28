@@ -3,9 +3,15 @@
 namespace Tests\Feature;
 
 use App\Mail\AvisoComprador;
+use App\Models\Comprador;
+use App\Models\Productor;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\GoogleProvider;
+use Laravel\Socialite\Two\User as UsuarioDeGoogle;
+use Mockery;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
@@ -173,5 +179,52 @@ class AuthTest extends TestCase
         ]);
 
         $response->assertStatus(422)->assertJsonValidationErrors('password');
+    }
+
+    private function simularGoogle(string $id, string $email, string $nombre): void
+    {
+        $usuarioGoogle = (new UsuarioDeGoogle())->map(['id' => $id, 'email' => $email, 'name' => $nombre]);
+        $proveedor = Mockery::mock(GoogleProvider::class);
+        $proveedor->shouldReceive('stateless')->andReturnSelf();
+        $proveedor->shouldReceive('user')->andReturn($usuarioGoogle);
+        Socialite::shouldReceive('driver')->with('google')->andReturn($proveedor);
+    }
+
+    public function test_google_con_cuenta_nueva_entra_directo_como_comprador(): void
+    {
+        $this->simularGoogle('g-111', 'ana.compradora@gmail.com', 'Ana Quispe');
+
+        $respuesta = $this->get('/api/auth/google/callback');
+
+        $respuesta->assertRedirectContains('/#/auth/google/callback?token=');
+        $usuario = User::where('email', 'ana.compradora@gmail.com')->firstOrFail();
+        $this->assertSame('comprador', $usuario->rol);
+        $this->assertSame('aprobado', $usuario->estado);
+        $this->assertTrue(Comprador::where('usuario_id', $usuario->id)->exists());
+        $this->assertFalse(Productor::where('usuario_id', $usuario->id)->exists());
+    }
+
+    public function test_arreglo_pasa_a_comprador_solo_las_cuentas_google_que_quedaron_pendientes(): void
+    {
+        // Creada por el error: entro con Google y quedo como productor pendiente, sin datos.
+        $porError = User::factory()->pendiente()->create(['password' => null, 'google_id' => 'g-222']);
+        Productor::create(['usuario_id' => $porError->id, 'nombre_completo' => $porError->nombre]);
+
+        // Solicitud de trabajo de verdad: tiene contraseña y sus datos; no se toca.
+        $solicitud = User::factory()->pendiente()->create();
+        Productor::create(['usuario_id' => $solicitud->id, 'nombre_completo' => $solicitud->nombre, 'ci' => '7654321 LP', 'telefono' => '70000000']);
+
+        (require database_path('migrations/2026_12_28_000001_cuentas_google_pendientes_a_comprador.php'))->up();
+
+        $porError->refresh();
+        $this->assertSame('comprador', $porError->rol);
+        $this->assertSame('aprobado', $porError->estado);
+        $this->assertTrue(Comprador::where('usuario_id', $porError->id)->exists());
+        $this->assertFalse(Productor::where('usuario_id', $porError->id)->exists());
+
+        $solicitud->refresh();
+        $this->assertSame('productor', $solicitud->rol);
+        $this->assertSame('pendiente', $solicitud->estado);
+        $this->assertTrue(Productor::where('usuario_id', $solicitud->id)->exists());
     }
 }
