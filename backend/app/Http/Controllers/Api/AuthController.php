@@ -372,14 +372,15 @@ class AuthController extends Controller
     }
 
     /**
-     * Actualiza el nombre/email/telefono de la cuenta autenticada (nombre
-     * que se ve en el header/menu, distinto del "nombre completo" del
-     * registro de Productor que se edita en Parcelas). El Verificador ademas
-     * puede guardar su entidad y numero de acreditacion.
+     * Actualiza el nombre/telefono de la cuenta autenticada (nombre que se ve
+     * en el header/menu, distinto del "nombre completo" del registro de
+     * Productor que se edita en Parcelas). El Verificador ademas puede guardar
+     * su entidad y numero de acreditacion. El correo no se cambia: es con el
+     * que se registro y con el que entra (si lo mandan, se ignora).
      */
     #[OA\Put(
         path: '/me',
-        summary: 'Actualiza nombre/email/teléfono de la cuenta propia',
+        summary: 'Actualiza nombre/teléfono de la cuenta propia (el correo no se cambia)',
         tags: ['Autenticación'],
         security: [['sanctum' => []]],
         responses: [new OA\Response(response: 200, description: 'Cuenta actualizada'), new OA\Response(response: 422, description: 'Datos inválidos')]
@@ -390,7 +391,6 @@ class AuthController extends Controller
 
         $validator = Validator::make($request->all(), [
             'nombre' => 'required|string|max:150',
-            'email' => 'required|email|max:150|unique:usuario,email,' . $usuario->id,
             // Solo numeros (puede venir con +591, espacios o guiones).
             'telefono' => ['nullable', 'string', 'max:20', 'regex:/^\+?[0-9][0-9 \-]{5,18}[0-9]$/'],
             'entidad_verificadora' => 'nullable|string|max:150',
@@ -400,7 +400,6 @@ class AuthController extends Controller
             'ciudad' => 'nullable|string|max:120',
         ], [
             'telefono.regex' => 'Escribe un celular válido: solo números, por ejemplo 71234567.',
-            'email.unique' => 'Ese correo ya lo usa otra cuenta.',
         ]);
 
         if ($validator->fails()) {
@@ -412,7 +411,6 @@ class AuthController extends Controller
 
         $datos = [
             'nombre' => $request->nombre,
-            'email' => $request->email,
             'telefono' => $request->input('telefono'),
         ];
 

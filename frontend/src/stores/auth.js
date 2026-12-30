@@ -90,8 +90,9 @@ export const useAuthStore = defineStore('auth', {
       updateStoredUser(user)
     },
 
-    async actualizarCuenta (nombre, email, datosExtra = {}) {
-      const { data } = await api.put('/me', { nombre, email, ...datosExtra })
+    // El correo no se manda: es con el que entra y no se cambia
+    async actualizarCuenta (nombre, datosExtra = {}) {
+      const { data } = await api.put('/me', { nombre, ...datosExtra })
       this.user = data.user
       updateStoredUser(data.user)
       return data.user

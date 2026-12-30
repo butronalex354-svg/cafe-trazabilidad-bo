@@ -68,24 +68,14 @@
           </div>
 
           <div v-else class="filas">
-            <button type="button" class="fila fila--boton" :aria-expanded="campoEditando === 'email'" @click="abrirCampo('email')">
+            <!-- Solo se muestra: es con el que entra y no se cambia -->
+            <div class="fila">
               <span class="fila__icono"><q-icon name="o_mail" size="20px" /></span>
               <span class="fila__texto">
                 <strong>Correo</strong>
                 <span>{{ usuario?.email }}</span>
               </span>
-              <span v-if="campoEditando !== 'email'" class="fila__accion">Cambiar</span>
-            </button>
-            <q-slide-transition>
-              <q-form v-if="campoEditando === 'email'" class="formulario formulario--dentro" novalidate @submit.prevent="guardarCampo">
-                <q-input v-model="valorCampo" v-bind="CAMPOS.email.input" outlined dense bg-color="white" autofocus :disable="guardandoCampo" />
-                <div v-if="errorCampo" class="formulario__error" role="alert">{{ errorCampo }}</div>
-                <div class="formulario__acciones">
-                  <q-btn flat no-caps color="brown-8" label="Cancelar" :disable="guardandoCampo" @click="cerrarCampo" />
-                  <q-btn type="submit" unelevated no-caps color="brown-8" label="Guardar" :loading="guardandoCampo" />
-                </div>
-              </q-form>
-            </q-slide-transition>
+            </div>
 
             <button type="button" class="fila fila--boton" :class="{ 'fila--falta': falta('telefono') }" :aria-expanded="campoEditando === 'telefono'" @click="abrirCampo('telefono')">
               <span class="fila__icono"><q-icon name="o_phone_iphone" size="20px" /></span>
@@ -431,20 +421,6 @@
                 >{{ opcion.label }}</div>
               </div>
             </div>
-            <button
-              type="button"
-              class="fila fila--boton"
-              role="switch"
-              :aria-checked="tema === 'oscuro'"
-              @click="emit('cambiar-tema', tema === 'oscuro' ? 'claro' : 'oscuro')"
-            >
-              <span class="fila__icono"><q-icon :name="tema === 'oscuro' ? 'o_dark_mode' : 'o_light_mode'" size="20px" /></span>
-              <span class="fila__texto">
-                <strong>Modo oscuro</strong>
-                <span>{{ tema === 'oscuro' ? 'Para trabajar de noche, cuida tu vista' : 'Modo día, para trabajar con buena luz' }}</span>
-              </span>
-              <span class="interruptor" :class="{ 'interruptor--activo': tema === 'oscuro' }" aria-hidden="true"><span class="interruptor__bola" /></span>
-            </button>
           </div>
         </section>
 
@@ -503,12 +479,11 @@ import { textoFaltantes, motivoFaltantes } from '@/utils/datosFaltantes'
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   tamanoTexto: { type: Number, default: 1 },
-  tema: { type: String, default: 'claro' },
   opcionesTamano: { type: Array, default: () => [] },
   // Abrir directo el formulario de un dato (ej. 'telefono' desde el aviso)
   editar: { type: String, default: null }
 })
-const emit = defineEmits(['update:modelValue', 'cambiar-tamano', 'cambiar-tema', 'abrir-color', 'abrir-ayuda', 'salir'])
+const emit = defineEmits(['update:modelValue', 'cambiar-tamano', 'abrir-color', 'abrir-ayuda', 'salir'])
 
 const $q = useQuasar()
 const router = useRouter()
@@ -600,7 +575,6 @@ async function guardarCuenta (cambios) {
   const u = usuario.value || {}
   const datos = {
     nombre: u.nombre || '',
-    email: u.email || '',
     telefono: celularActual.value,
     entidad_verificadora: u.entidad_verificadora || '',
     acreditacion: u.acreditacion || '',
@@ -611,7 +585,7 @@ async function guardarCuenta (cambios) {
   for (const c of ['empresa', 'pais', 'ciudad']) {
     if (c in cambios) delComprador[c] = cambios[c]
   }
-  await auth.actualizarCuenta(datos.nombre, datos.email, {
+  await auth.actualizarCuenta(datos.nombre, {
     telefono: datos.telefono,
     entidad_verificadora: datos.entidad_verificadora,
     acreditacion: datos.acreditacion,
@@ -639,12 +613,8 @@ async function guardarPerfil () {
   }
 }
 
-// ---------- Correo, celular, entidad y acreditación: se editan en su fila ----------
+// ---------- Celular, entidad y acreditación: se editan en su fila ----------
 const CAMPOS = {
-  email: {
-    nombre: 'Tu correo',
-    input: { label: 'Tu correo', type: 'email', maxlength: 150, autocomplete: 'email', hint: 'Es con el que entras al sistema' }
-  },
   telefono: {
     nombre: 'Tu celular',
     input: { label: 'Tu celular', type: 'tel', inputmode: 'numeric', prefix: '+591', maxlength: 16, autocomplete: 'tel-national', hint: 'Solo números, por ejemplo 71234567' }
@@ -719,9 +689,6 @@ async function guardarCampo () {
     }
   } else if (['empresa', 'ciudad'].includes(campo)) {
     // se pueden dejar vacíos
-  } else if (campo === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor)) {
-    errorCampo.value = 'Escribe un correo válido, por ejemplo nombre@gmail.com.'
-    return
   } else if (!valor) {
     errorCampo.value = 'Escribe ' + CAMPOS[campo].nombre.toLowerCase() + '.'
     return

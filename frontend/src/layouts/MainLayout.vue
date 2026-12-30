@@ -6,13 +6,17 @@
         <img :src="logoCafeAndino" alt="Café Andino" class="brand-logo-header q-mx-sm" />
         <q-toolbar-title class="titulo-header">
           <span class="gt-xs">CaféTrace Bolivia</span>
-          <span class="lt-sm">CaféTrace</span>
+          <!-- En un celular angosto no entra junto a los botones (el comprador tiene además ES/EN): queda el logo -->
+          <span v-if="$q.screen.width >= (auth.rol === 'comprador' ? 430 : 350)" class="lt-sm">CaféTrace</span>
         </q-toolbar-title>
 
-        <div v-if="auth.user" class="text-caption q-mr-md gt-xs">{{ auth.user.nombre }} · {{ etiquetaRol }}</div>
+        <div v-if="auth.user" class="nombre-header text-caption q-mr-md">{{ auth.user.nombre }} · {{ etiquetaRol }}</div>
 
         <!-- El comprador puede usar el sistema en español o en inglés -->
         <SelectorIdioma v-if="auth.rol === 'comprador'" class="q-mr-sm" />
+
+        <!-- Modo claro / oscuro, sin tener que entrar a Ajustes -->
+        <InterruptorTema :model-value="tema" :ingles="enIngles" class="q-mr-sm" @update:model-value="cambiarTema" />
 
         <!-- Notificaciones: lo que la persona tiene pendiente según su rol (GET /notificaciones) -->
         <q-btn flat dense round icon="notifications" :aria-label="tl.notificaciones" @click="cargarNotificaciones">
@@ -153,10 +157,8 @@
       v-model="dlgAjustes"
       :editar="campoAjustes"
       :tamano-texto="tamanoTexto"
-      :tema="tema"
       :opciones-tamano="opcionesTamano"
       @cambiar-tamano="cambiarTamanoTexto"
-      @cambiar-tema="cambiarTema"
       @abrir-color="abrirColorSistema"
       @abrir-ayuda="dlgAyuda = true"
       @salir="cerrarSesion"
@@ -221,6 +223,7 @@ import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import BarraCelular from '@/components/BarraCelular.vue'
 import PanelAjustes from '@/components/PanelAjustes.vue'
 import SelectorIdioma from '@/components/SelectorIdioma.vue'
+import InterruptorTema from '@/components/InterruptorTema.vue'
 import { idioma, alCambiarIdioma, cambiarIdioma, idiomaElegido } from '@/utils/idioma'
 import { textoFaltantes, motivoFaltantes } from '@/utils/datosFaltantes'
 
@@ -264,10 +267,6 @@ aplicarTamanoTexto(tamanoTexto.value)
 // del "Color del sistema", que es una config unica que pone el Administrador
 // para todos). Se aplica con un atributo en <html> para que el CSS de
 // app.scss lo pueda sobreescribir todo junto.
-const opcionesTema = [
-  { label: 'Claro', valor: 'claro', icono: 'light_mode' },
-  { label: 'Oscuro', valor: 'oscuro', icono: 'dark_mode' }
-]
 const tema = ref(localStorage.getItem('tema') || 'claro')
 
 function aplicarTema (valor) {
@@ -880,6 +879,26 @@ const ayudaRol = computed(() => (enIngles.value ? ayudaPorRol.compradorEn : ayud
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Si falta lugar, lo que se acorta es el nombre de la persona (también está en el menú) */
+.nombre-header {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (min-width: 600px) {
+  .titulo-header { flex: 1 0 auto; }
+}
+@media (max-width: 767.98px) {
+  .nombre-header { display: none; }
+}
+/* En el celular comparte la barra con el sol y la luna: un poco más chico para que no se corte */
+@media (max-width: 599.98px) {
+  .titulo-header { font-size: 17px; padding: 0 4px; }
+}
+@media (max-width: 349.98px) {
+  .brand-logo-header { height: 36px; margin: 0 2px; }
 }
 
 /* ===== Menu lateral: panel flotante con esquinas redondeadas, efecto

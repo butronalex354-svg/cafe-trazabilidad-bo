@@ -107,6 +107,23 @@ class AjustesTest extends TestCase
             ->assertStatus(200);
     }
 
+    public function test_el_correo_de_la_cuenta_no_se_puede_cambiar(): void
+    {
+        $usuario = User::factory()->create(['nombre' => 'Rosa', 'email' => 'rosa@cafe.test']);
+
+        // Aunque lo manden, el correo con el que entra queda igual; lo demas si se guarda
+        $this->actingAs($usuario, 'sanctum')
+            ->putJson('/api/me', ['nombre' => 'Rosa Mamani', 'email' => 'otro@cafe.test', 'telefono' => '71234567'])
+            ->assertStatus(200);
+        $this->assertSame('rosa@cafe.test', $usuario->fresh()->email);
+        $this->assertSame('Rosa Mamani', $usuario->fresh()->nombre);
+
+        // Y ya no hace falta mandarlo
+        $this->actingAs($usuario, 'sanctum')
+            ->putJson('/api/me', ['nombre' => 'Rosa', 'telefono' => '71234567'])
+            ->assertStatus(200);
+    }
+
     public function test_al_cambiar_la_contrasena_se_cierran_las_otras_sesiones(): void
     {
         $usuario = User::factory()->create(['password' => 'Vieja2026abc']);
