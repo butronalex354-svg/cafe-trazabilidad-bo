@@ -36,7 +36,7 @@
     </div>
 
     <div class="mapa-ubicacion" :class="{ 'mapa-ubicacion--error': error }" :style="{ height }">
-      <div ref="contenedor" class="mapa-ubicacion__mapa" />
+      <div ref="contenedor" class="mapa-ubicacion__mapa" :class="`mapa-ubicacion__mapa--${capa}`" />
 
       <!-- Tipo de mapa: estándar, satélite o relieve -->
       <div class="capas" role="group" aria-label="Tipo de mapa">
@@ -310,6 +310,16 @@ function marcarAqui () {
   emit('marcar-aqui', { ...miPosicion.value })
 }
 
+// Lo más lejos que se puede ver: el mundo entero llena el mapa, sin franjas
+// vacías arriba y abajo ni el mundo repetido a los costados.
+function limitarAlejamiento () {
+  if (!mapa) return
+  const { x, y } = mapa.getSize()
+  if (!x || !y) return
+  const minimo = Math.max(0, Math.ceil(Math.log2(Math.max(x, y) / 256)))
+  if (mapa.getMinZoom() !== minimo) mapa.setMinZoom(minimo)
+}
+
 function irA (lat, lng, zoom = 15) {
   mapa?.flyTo([lat, lng], zoom, { duration: 0.8 })
 }
@@ -322,13 +332,20 @@ onMounted(() => {
     zoom: props.zoom,
     maxZoom: ACERCAMIENTO_MAXIMO,
     scrollWheelZoom: props.ruedaZoom,
-    worldCopyJump: true
+    worldCopyJump: true,
+    // Arriba del polo norte y abajo del polo sur no hay mapa: no se puede arrastrar hasta ahí
+    maxBounds: [[-85.0511, -540], [85.0511, 540]],
+    maxBoundsViscosity: 1
   })
   mapa.attributionControl.setPrefix(false)
   ponerCapa(capa.value)
 
   // Si cambia el tamaño (menú que se achica, celular girado, panel que se abre), se recalcula el mapa
-  observador = new ResizeObserver(() => mapa?.invalidateSize())
+  limitarAlejamiento()
+  observador = new ResizeObserver(() => {
+    mapa?.invalidateSize()
+    limitarAlejamiento()
+  })
   observador.observe(contenedor.value)
 
   if (props.gpsAlInicio) iniciarGps()
@@ -488,6 +505,16 @@ onBeforeUnmount(() => {
 .mapa-ubicacion__mapa {
   width: 100%;
   height: 100%;
+}
+/* Mientras cargan las fotos, el fondo es del color del mar de cada mapa (no el gris de Leaflet) */
+.mapa-ubicacion__mapa--satelite.leaflet-container {
+  background: #0d2433;
+}
+.mapa-ubicacion__mapa--estandar.leaflet-container {
+  background: #aad3df;
+}
+.mapa-ubicacion__mapa--relieve.leaflet-container {
+  background: #97d2e3;
 }
 
 /* ---------- Selector de tipo de mapa ---------- */
