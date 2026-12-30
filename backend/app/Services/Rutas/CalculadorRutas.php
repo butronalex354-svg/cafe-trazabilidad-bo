@@ -12,13 +12,17 @@ use Illuminate\Support\Facades\Log;
  *   hay clave ORS_API_KEY; si no, OSRM), con sus km y horas de manejo;
  * - barco: por la red de rutas maritimas (RedMaritima), con sus km y horas
  *   de navegacion.
- * Si el servicio de carreteras no responde, se usa una linea recta con un
- * tiempo aproximado (fuente "aproximada"), para no dejar el mapa vacio.
+ * Si el servicio de carreteras no responde (o su camino no llega de verdad a
+ * los dos puntos), se usa una linea recta con un tiempo aproximado (fuente
+ * "aproximada"), para no dejar el mapa vacio.
  *
  * Cada tramo devuelve: geometria [[lat, lng], ...], km, horas y fuente.
  */
 class CalculadorRutas
 {
+    /** La carretera mas cercana puede estar lejos de una parcela, pero no tanto. */
+    private const KM_HASTA_LA_CARRETERA = 60;
+
     public function tramo(string $medio, array $desde, array $hasta): array
     {
         return $medio === 'barco' ? $this->porMar($desde, $hasta) : $this->porCarretera($desde, $hasta);
@@ -130,9 +134,19 @@ class CalculadorRutas
      * El servicio empieza y termina en la carretera mas cercana: se le
      * agregan los puntos reales (la parcela, el puerto) para que la linea
      * llegue hasta ellos.
+     *
+     * Si no hay carretera entre los dos (hay mar en medio), OSRM no avisa:
+     * mueve un punto a otro continente y da un camino que no sirve. Ese
+     * camino no se acepta.
      */
-    private function armar(array $desde, array $hasta, array $puntos, float $metros, float $segundos, float $factor, string $fuente): array
+    private function armar(array $desde, array $hasta, array $puntos, float $metros, float $segundos, float $factor, string $fuente): ?array
     {
+        $fin = end($puntos);
+        if (Geo::km($desde[0], $desde[1], $puntos[0][0], $puntos[0][1]) > self::KM_HASTA_LA_CARRETERA
+            || Geo::km($hasta[0], $hasta[1], $fin[0], $fin[1]) > self::KM_HASTA_LA_CARRETERA) {
+            return null;
+        }
+
         array_unshift($puntos, $desde);
         $puntos[] = $hasta;
 

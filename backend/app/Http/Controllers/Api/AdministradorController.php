@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Models\Verificacion;
 use App\Models\SolicitudPassword;
 use App\Services\Rutas\EstimadorLlegada;
+use App\Services\Rutas\PorTierra;
 use App\Support\AuditoriaLegible;
 use App\Support\AvisosComprador;
 use Illuminate\Http\Request;
@@ -684,7 +685,7 @@ class AdministradorController extends Controller
                 new OA\Property(property: 'ciudad_destino', type: 'string', example: 'Hamburgo'),
                 new OA\Property(property: 'comprador', type: 'string', description: 'No se muestra en la página pública del QR (si se elige comprador_id, sale de su cuenta)'),
                 new OA\Property(property: 'comprador_id', type: 'integer', nullable: true, description: 'Cuenta del comprador: lo ve en "Mis compras"'),
-                new OA\Property(property: 'medio_transporte', type: 'string', enum: ['camion', 'barco'], description: 'camion: por tierra hasta el destino; barco: en camión hasta el puerto y de ahí por mar'),
+                new OA\Property(property: 'medio_transporte', type: 'string', enum: ['camion', 'barco'], description: 'camion: por tierra hasta el destino (solo países de Sudamérica a los que se llega por carretera); barco: en camión hasta el puerto y de ahí por mar'),
                 new OA\Property(property: 'puerto_embarque', type: 'string', enum: ['arica', 'iquique', 'ilo', 'matarani'], nullable: true, description: 'Solo en barco (Arica si no se indica)'),
                 new OA\Property(property: 'numero_guia', type: 'string', nullable: true, description: 'Número de contenedor'),
                 new OA\Property(property: 'enlace_seguimiento', type: 'string', format: 'uri', nullable: true, description: 'Página de seguimiento de la naviera'),
@@ -723,7 +724,12 @@ class AdministradorController extends Controller
             'comprador_id' => 'nullable|integer|exists:comprador,id',
             // Bolivia no tiene mar: o va en camion hasta el destino, o en camion
             // hasta un puerto y de ahi en barco. (Avion ya no: casi no se usa para cafe.)
-            'medio_transporte' => 'required|in:camion,barco',
+            'medio_transporte' => ['required', 'in:camion,barco', function ($campo, $valor, $falla) use ($request) {
+                $pais = $request->input('pais_destino');
+                if ($valor === 'camion' && is_string($pais) && trim($pais) !== '' && ! PorTierra::llega($pais)) {
+                    $falla("A {$pais} no se llega solo en camión: hay mar de por medio. Elige «Camión y barco».");
+                }
+            }],
             'puerto_embarque' => 'nullable|in:' . implode(',', array_keys(config('rutas.puertos'))),
             'numero_guia' => 'nullable|string|max:80',
             'precio_productor_bs' => 'nullable|numeric|min:0|max:100000',

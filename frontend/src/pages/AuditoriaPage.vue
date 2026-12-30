@@ -317,6 +317,7 @@ const ACCIONES = {
   editar_cuenta: ['Datos de la cuenta editados', 'edit', 'amber-8'],
   cambiar_rol: ['Rol cambiado', 'manage_accounts', 'deep-purple-6'],
   autorizar_exportacion: ['Exportación autorizada', 'flight_takeoff', 'teal-7'],
+  corregir_transporte: ['Transporte corregido', 'directions_boat', 'blue-7'],
   agregar_estado_envio: ['Envío actualizado', 'local_shipping', 'blue-7'],
   atender_reclamo: ['Reclamo atendido', 'support_agent', 'positive'],
   enlace_chofer: ['Enlace del chofer creado', 'share_location', 'blue-7'],

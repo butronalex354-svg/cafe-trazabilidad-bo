@@ -122,7 +122,7 @@ class AuditoriaLegible
         'lotes' => ['parcela', 'cosecha', 'inventario'],
         'procesamiento' => ['etapaprocesamiento', 'controlcalidad'],
         'verificacion' => ['verificacion'],
-        'exportacion' => ['autorizar_exportacion', 'agregar_estado_envio', 'atender_reclamo', 'enlace_chofer', 'quitar_enlace_chofer',
+        'exportacion' => ['autorizar_exportacion', 'corregir_transporte', 'agregar_estado_envio', 'atender_reclamo', 'enlace_chofer', 'quitar_enlace_chofer',
             'subir_documento', 'eliminar_documento'],
         'compras' => ['pedir_lote', 'cancelar_pedido', 'responder_pedido', 'cerrar_pedido', 'asignar_comprador'],
         'respaldos' => ['descargar_respaldo'],

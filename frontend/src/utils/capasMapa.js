@@ -60,6 +60,15 @@ export const iconoDestino = L.divIcon({
   popupAnchor: [0, -28]
 })
 
+// Puerto de embarque: donde el lote pasa del camion al barco
+export const iconoPuerto = L.divIcon({
+  html: '<span class="puerto-envio"><i class="material-icons" aria-hidden="true">anchor</i></span>',
+  className: 'destino-envio__contenedor',
+  iconSize: [26, 26],
+  iconAnchor: [13, 13],
+  popupAnchor: [0, -12]
+})
+
 // Linea de la ruta: continua por donde ya paso, punteada hasta el destino
 export function lineaRuta (latlngs, { pendiente = false } = {}) {
   return L.featureGroup([
@@ -70,20 +79,28 @@ export function lineaRuta (latlngs, { pendiente = false } = {}) {
 
 // Camino real de un tramo (el que calculo el servidor por carretera o por mar):
 // el camion en dorado, el barco en azul con rayas cortas. Lo que falta
-// recorrer va mas claro y punteado, como la ruta sugerida de Google Maps.
+// recorrer va punteado, como la ruta sugerida de Google Maps, con un borde
+// oscuro y el azul mas claro para que se note tambien sobre el mar del satelite.
 export const COLOR_MEDIO = { camion: '#ffb300', barco: '#1e88e5' }
+const COLOR_PENDIENTE = { camion: '#ffc233', barco: '#4fc3f7' }
 export function lineaTramo (latlngs, medio = 'camion', { pendiente = false } = {}) {
+  if (pendiente) {
+    return L.featureGroup([
+      L.polyline(latlngs, { color: '#10263a', weight: 7, opacity: 0.5, lineCap: 'round', lineJoin: 'round' }),
+      L.polyline(latlngs, { color: COLOR_PENDIENTE[medio] || COLOR_BORDE, weight: 4, opacity: 1, lineCap: 'round', lineJoin: 'round', dashArray: '3 8' })
+    ])
+  }
   const color = COLOR_MEDIO[medio] || COLOR_BORDE
   const raya = medio === 'barco' ? '10 8' : null
   return L.featureGroup([
-    L.polyline(latlngs, { ...HALO, weight: pendiente ? 6 : 8, opacity: pendiente ? 0.3 : 0.5 }),
+    L.polyline(latlngs, { ...HALO, weight: 8, opacity: 0.5 }),
     L.polyline(latlngs, {
       color,
-      weight: pendiente ? 3.5 : 4.5,
-      opacity: pendiente ? 0.75 : 1,
+      weight: 4.5,
+      opacity: 1,
       lineCap: 'round',
       lineJoin: 'round',
-      ...(pendiente ? { dashArray: '2 9' } : raya ? { dashArray: raya } : {})
+      ...(raya ? { dashArray: raya } : {})
     })
   ])
 }

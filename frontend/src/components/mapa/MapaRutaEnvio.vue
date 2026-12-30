@@ -1,6 +1,17 @@
 <template>
   <div ref="raiz">
     <MapaCafe :height="height" :centro="[-16.5, -66.5]" :zoom="4" :idioma="idioma" :texto-volver="t.verRuta" @listo="alEstarListo" @volver="verRuta" />
+    <!-- Un viaje al otro lado del mar no deja ver la carretera de lejos: se acerca a cada parte -->
+    <div v-if="partes.length > 1" class="partes-viaje" role="group" :aria-label="t.partes">
+      <button v-for="(p, i) in partes" :key="i" type="button" class="parte-viaje" @click="verParte(p)">
+        <q-icon :name="p.medio === 'barco' ? 'directions_boat' : 'local_shipping'" size="18px" />
+        {{ p.medio === 'barco' ? t.verBarco : t.verCamion }}<span v-if="p.km" class="parte-viaje__km">{{ formatoNumero(Math.round(p.km)) }} km</span>
+      </button>
+      <button type="button" class="parte-viaje" @click="verRuta">
+        <q-icon name="public" size="18px" />
+        {{ t.verTodo }}
+      </button>
+    </div>
     <div class="leyenda-ruta">
       <span v-if="origen"><span class="muestra-pin"></span>{{ t.origen }}</span>
       <span v-if="hayPuntos"><span class="muestra-etapa">1</span>{{ t.etapas }}</span>
@@ -9,6 +20,7 @@
       <span v-if="hayBarco"><span class="muestra-linea muestra-linea--barco"></span>{{ t.barco }}</span>
       <span v-if="hayPendiente"><span class="muestra-linea muestra-linea--pendiente"></span>{{ t.falta }}</span>
       <span v-if="hayGps"><span class="muestra-linea muestra-linea--gps"></span>{{ t.gps }}</span>
+      <span v-if="hayPuerto"><q-icon name="anchor" size="16px" color="light-blue-8" />{{ t.puerto }}</span>
       <span v-if="destino"><span class="muestra-destino">⚑</span>{{ t.destino }}</span>
       <span v-if="parcela && !hayPuntos" class="text-grey-7">{{ t.sinPuntos }}</span>
     </div>
@@ -59,12 +71,12 @@
 // Con url-seguimiento se actualiza solo cada minuto mientras se ve.
 // Se usa en el panel del Administrador, en la pagina publica del QR (que puede
 // estar en ingles) y en la pantalla del chofer.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import L from 'leaflet'
 import { api } from '@/boot/axios'
 import MapaCafe from '@/components/mapa/MapaCafe.vue'
 import { centro as centroPoligono, bordeValido } from '@/utils/geo'
-import { iconoPin, iconoEtapa, iconoDestino, lineaRuta, lineaTramo, lineaGps, iconoVehiculo, mismaVuelta, escapar } from '@/utils/capasMapa'
+import { iconoPin, iconoEtapa, iconoDestino, iconoPuerto, lineaRuta, lineaTramo, lineaGps, iconoVehiculo, mismaVuelta, escapar } from '@/utils/capasMapa'
 
 const props = defineProps({
   parcela: { type: Object, default: null }, // { ubicacion: "lat, lng", poligono, nombre_parcela }
@@ -92,6 +104,11 @@ const TEXTOS = {
     falta: 'Falta recorrer',
     gps: 'GPS del chofer',
     destino: 'Destino',
+    puerto: 'Puerto de embarque',
+    partes: 'Ver cada parte del viaje',
+    verCamion: 'Ver el camión',
+    verBarco: 'Ver el barco',
+    verTodo: 'Todo el viaje',
     sinPuntos: 'Todavía no se cargó ninguna etapa del envío con su ubicación.',
     ahora: 'Aquí está ahora',
     entregado: 'El lote ya fue entregado al comprador.',
@@ -119,6 +136,11 @@ const TEXTOS = {
     falta: 'Still to go',
     gps: "Driver's GPS",
     destino: 'Destination',
+    puerto: 'Port of departure',
+    partes: 'See each part of the trip',
+    verCamion: 'See the truck',
+    verBarco: 'See the ship',
+    verTodo: 'Whole trip',
     sinPuntos: 'No shipping stage with a location has been recorded yet.',
     ahora: 'It is here now',
     entregado: 'The lot has already been delivered to the buyer.',
@@ -205,6 +227,25 @@ function formatoNumero (n) {
 }
 
 // ---------- Dibujo ----------
+// Las partes del viaje seguidas por el mismo medio: camion hasta el puerto,
+// barco hasta la costa... (cada una con su boton para verla de cerca)
+const partes = shallowRef([])
+const hayPuerto = ref(false)
+function sumarParte (lista, medio, puntos, km) {
+  const ultima = lista[lista.length - 1]
+  if (ultima?.medio === medio) {
+    ultima.puntos.push(...puntos)
+    ultima.km += Number(km) || 0
+  } else {
+    lista.push({ medio, puntos: [...puntos], km: Number(km) || 0 })
+  }
+}
+function verParte (parte) {
+  if (!mapaActual) return
+  usuarioMovio = true // que no se vuelva a alejar solo al refrescar
+  mapaActual.fitBounds(L.latLngBounds(parte.puntos), { padding: [36, 36], maxZoom: 12 })
+}
+
 // Corre toda una linea una vuelta entera (360°) para que empiece del mismo
 // lado del mundo que lo anterior (rutas por el Pacifico hacia Asia).
 function alinear (puntos, referenciaLng) {
@@ -226,6 +267,7 @@ function dibujar () {
   if (!mapaActual) return
   capa.clearLayers()
   const puntos = []
+  const viaje = []
   let previo = null
 
   if (origen.value) {
@@ -241,6 +283,7 @@ function dibujar () {
       const camino = alinear(e.ruta, previo?.[1])
       lineaTramo(camino, e.medio || 'camion').addTo(capa)
       puntos.push(...camino)
+      sumarParte(viaje, e.medio || 'camion', camino, e.distancia_km)
       p = mismaVuelta(p[0], p[1], camino[camino.length - 1][1])
     } else {
       if (previo) p = mismaVuelta(p[0], p[1], previo[1])
@@ -270,6 +313,7 @@ function dibujar () {
       const camino = alinear(tramo.geometria, anterior[1])
       lineaTramo(camino, tramo.medio, { pendiente: true }).addTo(capa)
       puntos.push(...camino)
+      sumarParte(viaje, tramo.medio, camino, tramo.km)
       anterior = camino[camino.length - 1]
     }
     finCamino = anterior
@@ -281,13 +325,25 @@ function dibujar () {
     }
   }
 
+  // Donde pasa del camion al barco
+  const cambio = viaje.findIndex((v, i) => v.medio === 'barco' && viaje[i - 1]?.medio === 'camion')
+  hayPuerto.value = cambio > 0
+  if (cambio > 0) {
+    L.marker(viaje[cambio].puntos[0], { icon: iconoPuerto, title: t.value.puerto, zIndexOffset: 40 }).addTo(capa)
+      .bindPopup(`<b>${escapar(t.value.puerto)}</b><br>${escapar(props.exportacion?.puerto_embarque || '')}`)
+  }
+  partes.value = viaje
+
   if (destino.value) {
     const x = props.exportacion
     const d = mismaVuelta(destino.value[0], destino.value[1], finCamino?.[1])
     L.marker(d, { icon: iconoDestino, zIndexOffset: 50 }).addTo(capa)
       .bindPopup(`<b>${escapar(t.value.destino)}</b><br>${escapar([x.ciudad_destino, x.pais_destino].filter(Boolean).join(', '))}`)
-    // Sin calculo de ruta (envios viejos o en avion): recta punteada hasta el destino
-    if (!hayPendiente.value && previo && !entregado.value) lineaRuta([previo, d], { pendiente: true }).addTo(capa)
+    // Sin calculo de ruta (envios viejos en avion): recta punteada hasta el
+    // destino. Mientras el camino todavia se esta pidiendo no se dibuja nada,
+    // para no mostrar una recta que no es por donde va.
+    const esperando = !!props.urlSeguimiento && !vivo.value
+    if (!hayPendiente.value && !esperando && previo && !entregado.value) lineaRuta([previo, d], { pendiente: true }).addTo(capa)
     puntos.push(d)
   }
 
@@ -365,6 +421,47 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.partes-viaje {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.parte-viaje {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 14px;
+  border: 1px solid rgba(184, 132, 42, 0.55);
+  border-radius: 999px;
+  background: #fff;
+  color: #4e342e;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color .15s ease;
+}
+.parte-viaje:hover {
+  background: #fff3d6;
+}
+.parte-viaje:focus-visible {
+  outline: 2px solid #b8842a;
+  outline-offset: 2px;
+}
+.parte-viaje__km {
+  font-weight: 400;
+  opacity: 0.75;
+}
+html[data-tema="oscuro"] .parte-viaje {
+  background: #33261c;
+  color: #f3e3c8;
+  border-color: rgba(224, 168, 74, 0.4);
+}
+html[data-tema="oscuro"] .parte-viaje:hover {
+  background: #443324;
+}
 .leyenda-ruta {
   display: flex;
   flex-wrap: wrap;

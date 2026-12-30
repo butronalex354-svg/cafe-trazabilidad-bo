@@ -286,12 +286,15 @@
               toggle-color="brown-7" color="white" text-color="brown-8"
               class="toggle-medio"
               :options="[
-                { label: 'Camión', value: 'camion', icon: 'local_shipping' },
+                { label: 'Camión', value: 'camion', icon: 'local_shipping', disable: hayMarEnMedio },
                 { label: 'Camión y barco', value: 'barco', icon: 'directions_boat' }
               ]"
             />
             <div class="text-caption text-grey-7 q-mt-xs">
-              <template v-if="formDestino.medio_transporte === 'barco'">
+              <template v-if="hayMarEnMedio">
+                A {{ formDestino.pais_destino }} no se llega solo en camión, porque hay mar de por medio: va en camión hasta el puerto y de ahí en barco.
+              </template>
+              <template v-else-if="formDestino.medio_transporte === 'barco'">
                 Bolivia no tiene mar: el lote va en camión hasta el puerto y de ahí en barco hasta el destino.
               </template>
               <template v-else>
@@ -488,6 +491,7 @@ import MapaCafe from '@/components/mapa/MapaCafe.vue'
 import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
 import { api } from '@/boot/axios'
 import { alCambiarDatos } from '@/utils/enVivo'
+import { esVecino, llegaPorTierra } from '@/utils/transporte'
 
 const $q = useQuasar()
 const admin = useAdministradorStore()
@@ -501,7 +505,6 @@ const seguimientos = reactive({})
 // Paises que suelen comprar cafe boliviano de especialidad (se puede escribir otro)
 const PAISES = ['Alemania', 'Estados Unidos', 'Bélgica', 'Países Bajos', 'Francia', 'Reino Unido', 'Italia', 'España', 'Suiza', 'Suecia', 'Noruega', 'Dinamarca', 'Japón', 'Corea del Sur', 'China', 'Taiwán', 'Australia', 'Canadá', 'Chile', 'Perú', 'Argentina', 'Brasil', 'Paraguay']
 // A los vecinos se llega por carretera; al resto, en camion hasta un puerto y en barco
-const VECINOS = ['chile', 'peru', 'perú', 'argentina', 'brasil', 'paraguay']
 // Bolivia no tiene mar: los puertos por donde sale el cafe (en el backend, config/rutas.php)
 const PUERTOS = [
   { value: 'arica', label: 'Arica (Chile) · el más usado' },
@@ -620,8 +623,10 @@ async function guardarCuenta () {
 }
 
 function sugerirMedio (pais) {
-  formDestino.value.medio_transporte = VECINOS.includes(String(pais || '').trim().toLowerCase()) ? 'camion' : 'barco'
+  formDestino.value.medio_transporte = esVecino(pais) ? 'camion' : 'barco'
 }
+// Un camión no puede cruzar el mar: con esos países solo se deja «Camión y barco»
+const hayMarEnMedio = computed(() => !!formDestino.value.pais_destino && !llegaPorTierra(formDestino.value.pais_destino))
 
 async function autorizar () {
   const f = formDestino.value

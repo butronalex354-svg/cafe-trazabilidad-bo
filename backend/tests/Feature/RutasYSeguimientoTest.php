@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Auditoria;
 use App\Models\Cosecha;
 use App\Models\Parcela;
 use App\Models\PosicionEnvio;
 use App\Models\Productor;
 use App\Models\User;
+use App\Services\Rutas\CalculadorRutas;
+use App\Services\Rutas\PorTierra;
 use App\Services\Rutas\RedMaritima;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -218,6 +221,66 @@ class RutasYSeguimientoTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->postJson("/api/chofer/{$token}/posiciones", ['posiciones' => [['lat' => -18, 'lng' => -67, 'registrado_en' => now()->toIso8601String()]]])->assertStatus(404);
         $this->assertSame(2, PosicionEnvio::count());
+    }
+
+    public function test_a_un_pais_del_otro_lado_del_mar_no_se_puede_ir_solo_en_camion(): void
+    {
+        $lote = $this->loteExportado(self::BUENOS_AIRES); // a Argentina si
+        $lote->inventario()->update(['estado' => 'terminado', 'cantidad_disponible' => 500]);
+
+        $autorizar = fn (array $datos) => $this->actingAs($this->admin, 'sanctum')
+            ->putJson("/api/administrador/lotes/{$lote->id}/autorizar-exportacion", $datos + self::HAMBURGO);
+        $autorizar(['medio_transporte' => 'camion'])->assertStatus(422)
+            ->assertJsonPath('message', 'A Alemania no se llega solo en camión: hay mar de por medio. Elige «Camión y barco».');
+        $autorizar(['medio_transporte' => 'camion', 'pais_destino' => ['Perú']])->assertStatus(422);
+        $this->assertDatabaseHas('exportacion', ['cosecha_id' => $lote->id, 'pais_destino' => 'Argentina', 'medio_transporte' => 'camion']);
+
+        // Da igual como se escriba el pais
+        foreach (['Perú', 'PERU', ' colombia '] as $pais) {
+            $this->assertTrue(PorTierra::llega($pais), $pais);
+        }
+        foreach (['Alemania', 'Estados Unidos', '', null] as $pais) {
+            $this->assertFalse(PorTierra::llega($pais), (string) $pais);
+        }
+    }
+
+    public function test_un_envio_guardado_en_camion_al_otro_lado_del_mar_se_corrige_a_barco(): void
+    {
+        $malo = $this->loteExportado(self::HAMBURGO);
+        $bueno = $this->loteExportado(self::BUENOS_AIRES);
+        $malEscrito = $this->loteExportado(self::BUENOS_AIRES);
+        $this->etapa($malo, 'listo_transporte', -16.50, -68.15, 'El Alto')->assertStatus(201);
+        $malo->exportacion()->update(['medio_transporte' => 'camion', 'puerto_embarque' => null, 'lat_puerto' => null, 'lng_puerto' => null]);
+        $malEscrito->exportacion()->update(['pais_destino' => 'Argentna']);
+
+        (require database_path('migrations/2026_12_30_000002_camion_que_cruzaba_el_mar_pasa_a_barco.php'))->up();
+
+        $this->assertDatabaseHas('exportacion', ['cosecha_id' => $malo->id, 'medio_transporte' => 'barco', 'puerto_embarque' => 'Puerto de Arica, Chile', 'ciudad_destino' => 'Hamburgo']);
+        $this->assertDatabaseHas('exportacion', ['cosecha_id' => $bueno->id, 'medio_transporte' => 'camion']);
+        $this->assertDatabaseHas('exportacion', ['cosecha_id' => $malEscrito->id, 'medio_transporte' => 'camion']);
+        $this->assertNull($malo->envios()->first()->ruta);
+        $this->assertSame(1, Auditoria::where('accion', 'corregir_transporte')->count());
+
+        // Al arrancar se vuelve a calcular el camino, y el mapa ya va por tierra y por mar
+        $this->artisan('envios:calcular-rutas')->assertSuccessful();
+        $this->assertNotNull($malo->envios()->first()->ruta);
+        $tramos = $this->getJson("/api/trazabilidad/{$malo->codigo_trazabilidad}/seguimiento")->assertStatus(200)->json('estimacion.tramos');
+        $this->assertSame(['camion', 'barco'], array_column($tramos, 'medio'));
+    }
+
+    public function test_no_se_acepta_una_carretera_que_empieza_en_otro_continente(): void
+    {
+        // Lo que de verdad contesta OSRM de Bolivia a Hamburgo: mueve la parcela a Portugal
+        config(['rutas.servicios_externos' => true, 'rutas.ors_api_key' => null]);
+        Http::fake(['router.project-osrm.org/*' => Http::response([
+            'code' => 'Ok',
+            'routes' => [['distance' => 2844380.7, 'duration' => 109127.7, 'geometry' => ['coordinates' => [[-8.9965, 37.0232], [2.35, 48.85], [10.0013, 53.55]]]]],
+        ])]);
+
+        $tramo = app(CalculadorRutas::class)->porCarretera([-14.74, -68.47], [53.5501, 10.0013]);
+
+        $this->assertSame('aproximada', $tramo['fuente']);
+        $this->assertGreaterThan(9000, $tramo['km']);
     }
 
     public function test_con_internet_el_tramo_en_camion_sigue_la_carretera_de_osrm(): void

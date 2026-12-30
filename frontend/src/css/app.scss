@@ -325,6 +325,21 @@ html, body, #q-app, .q-layout {
   line-height: 1;
   box-shadow: 0 0 0 2px rgba(67, 160, 71, 0.5), 0 4px 10px rgba(0, 0, 0, 0.35);
 }
+// ancla: el puerto donde el lote pasa del camion al barco
+.puerto-envio {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #0277bd;
+  color: #fff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+}
+.puerto-envio .material-icons {
+  font-size: 16px;
+}
 // donde esta el lote ahora (camion o barco); "en vivo" late como el punto azul
 .vehiculo-envio__contenedor {
   border: 0;

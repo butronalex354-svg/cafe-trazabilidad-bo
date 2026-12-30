@@ -46,6 +46,8 @@ return [
         'matarani' => ['nombre' => 'Puerto de Matarani, Perú', 'pais' => 'Perú', 'lat' => -17.00076, 'lng' => -72.09783],
     ],
 
-    // Paises a los que se llega por tierra desde Bolivia (en camion directo)
-    'paises_vecinos' => ['Perú', 'Chile', 'Argentina', 'Brasil', 'Paraguay', 'Bolivia'],
+    // Paises a los que se llega por carretera desde Bolivia (en camion directo).
+    // A los demas hay mar de por medio: camion hasta el puerto y barco.
+    // La pantalla usa la misma lista (frontend, utils/transporte.js).
+    'paises_por_tierra' => ['Bolivia', 'Perú', 'Chile', 'Argentina', 'Brasil', 'Paraguay', 'Uruguay', 'Ecuador', 'Colombia', 'Venezuela'],
 ];
