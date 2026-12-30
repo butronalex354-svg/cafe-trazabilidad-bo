@@ -5,13 +5,17 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Auditoria;
 use App\Models\AvisoCafe;
+use App\Models\AvisoCafeLote;
+use App\Models\CafeGuardado;
 use App\Models\Certificacion;
 use App\Models\Comprador;
 use App\Models\Cosecha;
 use App\Models\DocumentoExportacion;
+use App\Models\Parcela;
 use App\Models\PedidoCompra;
 use App\Models\Reclamo;
 use App\Support\AvisosComprador;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -21,8 +25,8 @@ use OpenApi\Attributes as OA;
  * Lo del comprador (cliente) con su cuenta: pedir un cafe del catalogo o una
  * muestra, aceptar la oferta de la cooperativa, seguir su envio, bajar todos
  * los documentos de su lote (tambien los no publicos y la ubicacion de la
- * parcela para la norma europea EUDR), decir como le llego, reclamar y
- * guardar avisos de "cafe asi". Responde en espanol o en ingles segun la
+ * parcela para la norma europea EUDR), decir como le llego, reclamar,
+ * guardar cafes (corazon), ver quien los cultiva y sus avisos de "cafe asi". Responde en espanol o en ingles segun la
  * cabecera X-Idioma que manda la pantalla.
  */
 class CompradorController extends Controller
@@ -622,6 +626,90 @@ class CompradorController extends Controller
     )]
     public function crearAviso(Request $request)
     {
+        $filtros = self::filtrosDelAviso($request);
+        if (! is_array($filtros)) {
+            return $filtros;
+        }
+
+        $comprador = $this->comprador($request);
+        $existentes = AvisoCafe::where('comprador_id', $comprador->id)->get();
+        if ($existentes->count() >= AvisoCafe::MAXIMO_POR_COMPRADOR) {
+            return response()->json(['message' => self::t('Ya tienes 10 avisos. Borra alguno para guardar otro.', 'You already have 10 alerts. Delete one to save another.')], 422);
+        }
+        if ($existentes->contains(fn (AvisoCafe $a) => self::mismosFiltros($a->filtros ?? [], $filtros))) {
+            return response()->json(['message' => self::t('Ya tienes un aviso con esos mismos filtros.', 'You already have an alert with those filters.')], 422);
+        }
+
+        $aviso = AvisoCafe::create(['comprador_id' => $comprador->id, 'filtros' => $filtros, 'activo' => true]);
+
+        return response()->json([
+            'message' => self::t('Listo: te avisamos (en la campana y por correo) cuando se verifique un café así.', 'Done: we will let you know (bell and email) when a coffee like this is verified.'),
+            'aviso' => $aviso->loadCount('lotes'),
+        ], 201);
+    }
+
+    #[OA\Put(
+        path: '/comprador/avisos/{id}',
+        summary: 'Cambia los filtros de un aviso',
+        tags: ['Comprador'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        responses: [new OA\Response(response: 200, description: 'Aviso cambiado'), new OA\Response(response: 404, description: 'No es tuyo'), new OA\Response(response: 422, description: 'Sin filtros o repetido')]
+    )]
+    public function cambiarAviso(Request $request, int $id)
+    {
+        $comprador = $this->comprador($request);
+        $aviso = AvisoCafe::where('comprador_id', $comprador->id)->find($id);
+        if (! $aviso) {
+            return response()->json(['message' => self::t('Ese aviso no existe.', 'That alert does not exist.')], 404);
+        }
+
+        $filtros = self::filtrosDelAviso($request);
+        if (! is_array($filtros)) {
+            return $filtros;
+        }
+        $otros = AvisoCafe::where('comprador_id', $comprador->id)->where('id', '!=', $aviso->id)->get();
+        if ($otros->contains(fn (AvisoCafe $a) => self::mismosFiltros($a->filtros ?? [], $filtros))) {
+            return response()->json(['message' => self::t('Ya tienes un aviso con esos mismos filtros.', 'You already have an alert with those filters.')], 422);
+        }
+
+        DB::transaction(function () use ($aviso, $filtros) {
+            $aviso->update(['filtros' => $filtros]);
+            // Los lotes que encontro con los filtros de antes y ya no calzan se sacan
+            $aviso->lotes()->with(['cosecha.parcela.productor.certificaciones', 'cosecha.controlesCalidad'])->get()
+                ->reject(fn (AvisoCafeLote $l) => $l->cosecha && $aviso->coincide($l->cosecha))
+                ->each->delete();
+        });
+
+        return response()->json([
+            'message' => self::t('Aviso cambiado.', 'Alert updated.'),
+            'aviso' => $aviso->loadCount('lotes'),
+        ]);
+    }
+
+    #[OA\Delete(
+        path: '/comprador/avisos/{id}',
+        summary: 'Borra un aviso',
+        tags: ['Comprador'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        responses: [new OA\Response(response: 200, description: 'Borrado'), new OA\Response(response: 404, description: 'No es tuyo')]
+    )]
+    public function borrarAviso(Request $request, int $id)
+    {
+        $comprador = $this->comprador($request);
+        $aviso = AvisoCafe::where('comprador_id', $comprador->id)->find($id);
+        if (! $aviso) {
+            return response()->json(['message' => self::t('Ese aviso no existe.', 'That alert does not exist.')], 404);
+        }
+        $aviso->delete();
+
+        return response()->json(['message' => self::t('Aviso borrado.', 'Alert deleted.')]);
+    }
+
+    /** Los filtros que mando el comprador, ya revisados (o la respuesta con el error) */
+    private static function filtrosDelAviso(Request $request): array|JsonResponse
+    {
         $validator = Validator::make($request->all(), [
             'buscar' => 'nullable|string|max:80',
             'departamento' => 'nullable|string|max:80',
@@ -645,43 +733,9 @@ class CompradorController extends Controller
         if (! $filtros) {
             return response()->json(['message' => self::t('Elige al menos un filtro (lugar, proceso, puntaje…) para saber qué café buscas.', 'Choose at least one filter (place, process, score…) so we know what coffee you want.')], 422);
         }
-
-        $comprador = $this->comprador($request);
-        $existentes = AvisoCafe::where('comprador_id', $comprador->id)->get();
-        if ($existentes->count() >= AvisoCafe::MAXIMO_POR_COMPRADOR) {
-            return response()->json(['message' => self::t('Ya tienes 10 avisos. Borra alguno para guardar otro.', 'You already have 10 alerts. Delete one to save another.')], 422);
-        }
         ksort($filtros);
-        if ($existentes->contains(fn (AvisoCafe $a) => self::mismosFiltros($a->filtros ?? [], $filtros))) {
-            return response()->json(['message' => self::t('Ya tienes un aviso con esos mismos filtros.', 'You already have an alert with those filters.')], 422);
-        }
 
-        $aviso = AvisoCafe::create(['comprador_id' => $comprador->id, 'filtros' => $filtros, 'activo' => true]);
-
-        return response()->json([
-            'message' => self::t('Listo: te avisamos (en la campana y por correo) cuando se verifique un café así.', 'Done: we will let you know (bell and email) when a coffee like this is verified.'),
-            'aviso' => $aviso->loadCount('lotes'),
-        ], 201);
-    }
-
-    #[OA\Delete(
-        path: '/comprador/avisos/{id}',
-        summary: 'Borra un aviso',
-        tags: ['Comprador'],
-        security: [['sanctum' => []]],
-        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
-        responses: [new OA\Response(response: 200, description: 'Borrado'), new OA\Response(response: 404, description: 'No es tuyo')]
-    )]
-    public function borrarAviso(Request $request, int $id)
-    {
-        $comprador = $this->comprador($request);
-        $aviso = AvisoCafe::where('comprador_id', $comprador->id)->find($id);
-        if (! $aviso) {
-            return response()->json(['message' => self::t('Ese aviso no existe.', 'That alert does not exist.')], 404);
-        }
-        $aviso->delete();
-
-        return response()->json(['message' => self::t('Aviso borrado.', 'Alert deleted.')]);
+        return $filtros;
     }
 
     private static function mismosFiltros(array $a, array $b): bool
@@ -690,6 +744,129 @@ class CompradorController extends Controller
         ksort($b);
 
         return array_map('strval', $a) == array_map('strval', $b);
+    }
+
+    #[OA\Get(
+        path: '/comprador/guardados',
+        summary: 'Los cafés que marqué con el corazón (con los datos del catálogo)',
+        tags: ['Comprador'],
+        security: [['sanctum' => []]],
+        responses: [new OA\Response(response: 200, description: 'Lista de lotes, el último guardado primero')]
+    )]
+    public function guardados(Request $request)
+    {
+        $comprador = $this->comprador($request);
+        $guardados = CafeGuardado::where('comprador_id', $comprador->id)->orderByDesc('id')->get();
+
+        // Si a un lote le quitaron la verificacion, deja de verse aqui tambien
+        $lotes = CatalogoCafeController::verificados()
+            ->whereIn('id', $guardados->pluck('cosecha_id'))
+            ->with(CatalogoCafeController::DATOS_DE_TARJETA)
+            ->get()
+            ->keyBy('id');
+
+        return response()->json(
+            $guardados->filter(fn (CafeGuardado $g) => $lotes->has($g->cosecha_id))
+                ->map(fn (CafeGuardado $g) => CatalogoCafeController::tarjeta($lotes[$g->cosecha_id]) + ['guardado_el' => $g->created_at?->toIso8601String()])
+                ->values()
+        );
+    }
+
+    #[OA\Post(
+        path: '/comprador/guardados',
+        summary: 'Guarda un café (corazón)',
+        tags: ['Comprador'],
+        security: [['sanctum' => []]],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
+            required: ['codigo'],
+            properties: [new OA\Property(property: 'codigo', type: 'string', example: 'LOTE-20261022-AB12')]
+        )),
+        responses: [new OA\Response(response: 201, description: 'Guardado'), new OA\Response(response: 404, description: 'No hay un café verificado con ese código'), new OA\Response(response: 422, description: 'Demasiados guardados')]
+    )]
+    public function guardar(Request $request)
+    {
+        $validator = Validator::make($request->all(), ['codigo' => 'required|string|max:50']);
+        if ($validator->fails()) {
+            return self::error($validator);
+        }
+
+        $cosecha = CatalogoCafeController::verificados()->where('codigo_trazabilidad', $request->codigo)
+            ->with(CatalogoCafeController::DATOS_DE_TARJETA)->first();
+        if (! $cosecha) {
+            return response()->json(['message' => self::t('Ese café ya no está en el catálogo.', 'That coffee is no longer in the catalog.')], 404);
+        }
+
+        $comprador = $this->comprador($request);
+        $mios = CafeGuardado::where('comprador_id', $comprador->id);
+        if (! (clone $mios)->where('cosecha_id', $cosecha->id)->exists() && $mios->count() >= CafeGuardado::MAXIMO_POR_COMPRADOR) {
+            return response()->json(['message' => self::t('Ya tienes 60 cafés guardados. Quita alguno para guardar otro.', 'You already have 60 saved coffees. Remove one to save another.')], 422);
+        }
+        $guardado = CafeGuardado::firstOrCreate(['comprador_id' => $comprador->id, 'cosecha_id' => $cosecha->id]);
+
+        return response()->json([
+            'message' => self::t('Guardado. Lo encuentras en "Guardados".', 'Saved. You can find it in "Saved".'),
+            'lote' => CatalogoCafeController::tarjeta($cosecha) + ['guardado_el' => $guardado->created_at?->toIso8601String()],
+        ], 201);
+    }
+
+    #[OA\Delete(
+        path: '/comprador/guardados/{codigo}',
+        summary: 'Quita un café de mis guardados',
+        tags: ['Comprador'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'codigo', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
+        responses: [new OA\Response(response: 200, description: 'Quitado (aunque ya no estuviera)')]
+    )]
+    public function quitarGuardado(Request $request, string $codigo)
+    {
+        CafeGuardado::where('comprador_id', $this->comprador($request)->id)
+            ->whereHas('cosecha', fn ($q) => $q->where('codigo_trazabilidad', $codigo))
+            ->delete();
+
+        return response()->json(['message' => self::t('Quitado de tus guardados.', 'Removed from your saved coffees.')]);
+    }
+
+    #[OA\Get(
+        path: '/comprador/productores',
+        summary: 'Quién cultiva el café verificado: su zona, parcelas, certificaciones y lotes',
+        description: 'Nunca lleva el CI, los teléfonos, la dirección ni el punto exacto de la parcela: el contacto es por la cooperativa.',
+        tags: ['Comprador'],
+        security: [['sanctum' => []]],
+        responses: [new OA\Response(response: 200, description: 'Lista de productores con café verificado')]
+    )]
+    public function productores()
+    {
+        $porProductor = CatalogoCafeController::verificados()
+            ->with(CatalogoCafeController::DATOS_DE_TARJETA)
+            ->orderByDesc('id')
+            ->get()
+            ->filter(fn (Cosecha $c) => $c->parcela?->productor)
+            ->groupBy(fn (Cosecha $c) => $c->parcela->productor_id);
+
+        return response()->json($porProductor->map(function ($cosechas, $id) {
+            $productor = $cosechas->first()->parcela->productor;
+            $lotes = $cosechas->map(fn (Cosecha $c) => CatalogoCafeController::tarjeta($c))->values();
+
+            return [
+                'id' => (int) $id,
+                'nombre' => $productor->nombre_completo,
+                'certificaciones' => CatalogoCafeController::certificacionesVigentes($productor->certificaciones),
+                // Solo las parcelas de su cafe verificado (el punto, aproximado)
+                'parcelas' => $cosechas->pluck('parcela')->unique('id')->map(fn (Parcela $p) => [
+                    'comunidad' => $p->comunidad,
+                    'municipio' => $p->municipio,
+                    'provincia' => $p->provincia,
+                    'departamento' => $p->departamento,
+                    'altitud_msnm' => $p->altitud_msnm,
+                    'hectareas' => $p->tamano_terreno !== null ? (float) $p->tamano_terreno : null,
+                    'sin_deforestacion' => $p->deforestacion === 'sin_deforestacion',
+                ])->values(),
+                'lotes' => $lotes,
+                'disponibles' => $lotes->where('disponible', true)->count(),
+                'kg_disponibles' => (float) $lotes->sum('kg_disponibles'),
+                'mejor_puntaje' => $lotes->max('puntaje_taza'),
+            ];
+        })->sortBy([['disponibles', 'desc'], ['mejor_puntaje', 'desc'], ['nombre', 'asc']])->values());
     }
 
     #[OA\Get(

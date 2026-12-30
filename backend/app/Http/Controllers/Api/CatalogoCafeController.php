@@ -9,6 +9,7 @@ use App\Models\Cosecha;
 use App\Models\Parcela;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 use OpenApi\Attributes as OA;
 
@@ -26,6 +27,17 @@ class CatalogoCafeController extends Controller
 
     /** El mapa del comprador pide todos los lotes de una vez (sin paginas), hasta este tope */
     private const MAXIMO_MAPA = 300;
+
+    /** Lo que hay que traer de cada lote para armar su tarjeta */
+    public const DATOS_DE_TARJETA = [
+        // ubicacion: el punto de la parcela, para los pines del mapa
+        'parcela:id,productor_id,ubicacion,tamano_terreno,altitud_msnm,comunidad,municipio,provincia,departamento,deforestacion',
+        'parcela.productor:id,nombre_completo',
+        'parcela.productor.certificaciones',
+        'inventario:id,cosecha_id,cantidad_disponible,estado',
+        'controlesCalidad:id,cosecha_id,puntaje_taza,notas_cata,criba',
+        'verificacion:id,cosecha_id,estado,fecha_resolucion',
+    ];
 
     #[OA\Get(
         path: '/catalogo',
@@ -69,7 +81,7 @@ class CatalogoCafeController extends Controller
             return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
         }
 
-        $consulta = $this->verificados();
+        $consulta = self::verificados();
 
         if ($request->filled('buscar')) {
             $texto = '%' . addcslashes(trim($request->buscar), '%_\\') . '%';
@@ -122,15 +134,7 @@ class CatalogoCafeController extends Controller
         $pagina = $paraMapa ? 1 : (int) $request->input('pagina', 1);
         $porPagina = $paraMapa ? self::MAXIMO_MAPA : self::POR_PAGINA;
         $lotes = $consulta
-            ->with([
-                // ubicacion: el punto de la parcela, para los pines del mapa
-                'parcela:id,productor_id,ubicacion,altitud_msnm,comunidad,municipio,provincia,departamento,deforestacion',
-                'parcela.productor:id,nombre_completo',
-                'parcela.productor.certificaciones',
-                'inventario:id,cosecha_id,cantidad_disponible,estado',
-                'controlesCalidad:id,cosecha_id,puntaje_taza,notas_cata,criba',
-                'verificacion:id,cosecha_id,estado,fecha_resolucion',
-            ])
+            ->with(self::DATOS_DE_TARJETA)
             ->skip(($pagina - 1) * $porPagina)
             ->take($porPagina)
             ->get();
@@ -151,7 +155,7 @@ class CatalogoCafeController extends Controller
     )]
     public function filtros()
     {
-        $parcelas = Parcela::whereIn('id', $this->verificados()->select('parcela_id'));
+        $parcelas = Parcela::whereIn('id', self::verificados()->select('parcela_id'));
 
         $hoy = now()->toDateString();
         $certificaciones = Certificacion::whereIn('productor_id', (clone $parcelas)->select('productor_id'))
@@ -163,13 +167,13 @@ class CatalogoCafeController extends Controller
 
         return response()->json([
             'departamentos' => (clone $parcelas)->whereNotNull('departamento')->distinct()->orderBy('departamento')->pluck('departamento'),
-            'variedades' => $this->verificados()->whereNotNull('variedad_cafe')->where('variedad_cafe', '!=', '')
+            'variedades' => self::verificados()->whereNotNull('variedad_cafe')->where('variedad_cafe', '!=', '')
                 ->distinct()->orderBy('variedad_cafe')->pluck('variedad_cafe'),
-            'procesos' => $this->verificados()->whereNotNull('tipo_proceso')->distinct()->pluck('tipo_proceso'),
+            'procesos' => self::verificados()->whereNotNull('tipo_proceso')->distinct()->pluck('tipo_proceso'),
             'certificaciones' => $certificaciones,
             'resumen' => [
-                'lotes' => $this->verificados()->count(),
-                'disponibles' => $this->verificados()
+                'lotes' => self::verificados()->count(),
+                'disponibles' => self::verificados()
                     ->whereHas('inventario', fn ($q) => $q->where('estado', '!=', 'exportado')->where('cantidad_disponible', '>', 0))
                     ->count(),
                 'productores' => (clone $parcelas)->distinct()->count('productor_id'),
@@ -179,7 +183,7 @@ class CatalogoCafeController extends Controller
     }
 
     /** Solo el cafe que el Verificador ya aprobo */
-    private function verificados(): Builder
+    public static function verificados(): Builder
     {
         return Cosecha::query()->whereHas('verificacion', fn ($q) => $q->where('estado', 'verificado'));
     }
@@ -238,14 +242,22 @@ class CatalogoCafeController extends Controller
             ],
             'deforestacion' => $parcela?->deforestacion,
             'productor' => $parcela?->productor?->nombre_completo,
-            'certificaciones' => ($parcela?->productor?->certificaciones ?? collect())
-                ->filter(fn (Certificacion $cert) => $cert->vigente)
-                ->unique('tipo')
-                ->map(fn (Certificacion $cert) => [
-                    'tipo' => $cert->tipo,
-                    'nombre' => $cert->tipo === 'otra' && $cert->nombre ? $cert->nombre : (Certificacion::TIPOS[$cert->tipo] ?? $cert->tipo),
-                ])
-                ->values(),
+            // Para abrir su pagina en "Productores"
+            'productor_id' => $parcela?->productor_id,
+            'certificaciones' => self::certificacionesVigentes($parcela?->productor?->certificaciones ?? collect()),
         ];
+    }
+
+    /** Las certificaciones que no vencieron, una por tipo: [{ tipo, nombre }] */
+    public static function certificacionesVigentes(Collection $certificaciones): Collection
+    {
+        return $certificaciones
+            ->filter(fn (Certificacion $cert) => $cert->vigente)
+            ->unique('tipo')
+            ->map(fn (Certificacion $cert) => [
+                'tipo' => $cert->tipo,
+                'nombre' => $cert->tipo === 'otra' && $cert->nombre ? $cert->nombre : (Certificacion::TIPOS[$cert->tipo] ?? $cert->tipo),
+            ])
+            ->values();
     }
 }

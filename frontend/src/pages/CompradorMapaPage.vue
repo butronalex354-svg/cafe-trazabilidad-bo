@@ -99,19 +99,21 @@
         <div class="hoja__arriba">
           <q-btn v-if="listaVolver.length" flat dense round icon="arrow_back" color="brown-8" :aria-label="t.volverLista" @click="volverALista" />
           <q-space />
+          <BotonGuardar :lote="elegido" class="q-mr-xs" />
           <q-btn flat dense round icon="close" color="brown-8" :aria-label="t.cerrar" @click="cerrarPanel" />
         </div>
 
         <div class="ficha__portada" :class="`ficha__portada--${elegido.proceso || 'cafe'}`">
           <div class="ficha__nombre">
             <div class="ficha__variedad">{{ elegido.variedad || t.cafe }}</div>
-            <div class="ficha__lugar"><q-icon name="place" size="15px" /> {{ lugar(elegido) || 'Bolivia' }}</div>
+            <div class="ficha__lugar"><q-icon name="place" size="15px" /> {{ lugarLote(elegido) || 'Bolivia' }}</div>
             <div class="ficha__etiquetas">
               <span class="estado" :class="elegido.disponible ? 'estado--si' : 'estado--no'">
                 <q-icon :name="elegido.disponible ? 'check_circle' : 'sell'" size="14px" />
                 {{ elegido.disponible ? t.disponible : t.vendido }}
               </span>
               <span v-if="elegido.proceso" class="proceso">{{ nombreProceso(elegido.proceso, idioma) }}</span>
+              <span v-if="esEjemplo(elegido.codigo)" class="ejemplo">{{ t.ejemplo }}</span>
             </div>
           </div>
           <div v-if="elegido.puntaje_taza !== null" class="calidad">
@@ -141,8 +143,8 @@
           <span v-if="hectareas"><q-icon name="crop_free" size="16px" /> {{ hectareas }}</span>
         </div>
 
-        <div v-if="notas(elegido).length" class="ficha__notas">
-          <span v-for="n in notas(elegido)" :key="n" class="nota">{{ n }}</span>
+        <div v-if="notasCata(elegido).length" class="ficha__notas">
+          <span v-for="n in notasCata(elegido)" :key="n" class="nota">{{ n }}</span>
         </div>
         <div v-else-if="elegido.notas_cata" class="ficha__frase text-grey-8">“{{ elegido.notas_cata }}”</div>
 
@@ -152,7 +154,9 @@
         </div>
 
         <div v-if="elegido.productor" class="ficha__productor text-grey-8">
-          <q-icon name="agriculture" size="16px" /> {{ t.productor }}: <b>{{ elegido.productor }}</b>
+          <q-icon name="agriculture" size="16px" /> {{ t.productor }}:
+          <router-link v-if="elegido.productor_id" :to="`/comprador/productores?ver=${elegido.productor_id}`" class="ficha__enlace"><b>{{ elegido.productor }}</b></router-link>
+          <b v-else>{{ elegido.productor }}</b>
         </div>
 
         <!-- Su recorrido, desde la cosecha -->
@@ -205,8 +209,8 @@
         >
           <span class="fila__calidad" :style="{ '--pin': colorPin(l) }">{{ l.puntaje_taza !== null ? num(l.puntaje_taza, l.puntaje_taza % 1 ? 1 : 0) : '—' }}</span>
           <span class="fila__texto">
-            <b>{{ l.variedad || t.cafe }}</b>
-            <small>{{ lugar(l) || 'Bolivia' }}<template v-if="l.proceso"> · {{ nombreProceso(l.proceso, idioma) }}</template></small>
+            <b>{{ l.variedad || t.cafe }}<template v-if="esEjemplo(l.codigo)"> ({{ t.ejemplo }})</template></b>
+            <small>{{ lugarLote(l) || 'Bolivia' }}<template v-if="l.proceso"> · {{ nombreProceso(l.proceso, idioma) }}</template></small>
           </span>
           <span v-if="!l.disponible" class="fila__vendido">{{ t.vendido }}</span>
           <q-icon v-else-if="!coordenadas(l)" name="location_off" size="16px" color="grey-6"><q-tooltip>{{ t.sinPunto }}</q-tooltip></q-icon>
@@ -228,9 +232,10 @@ import { api } from '@/boot/axios'
 import { useCompradorStore } from '@/stores/comprador'
 import MapaCafe from '@/components/mapa/MapaCafe.vue'
 import DialogoPedido from '@/components/DialogoPedido.vue'
+import BotonGuardar from '@/components/BotonGuardar.vue'
 import { areaParcela, areaAproximada, iconoPin, iconoVehiculo, lineaGps, escapar } from '@/utils/capasMapa'
 import { bordeValido, centro, formatoHa } from '@/utils/geo'
-import { formatoNumero, nivelSca, nombreProceso, nombreEtapa, nombreCertificacion } from '@/utils/cafe'
+import { formatoNumero, nivelSca, nombreProceso, nombreEtapa, nombreCertificacion, lugarLote, notasCata, esEjemplo } from '@/utils/cafe'
 import { idioma, localeIdioma, useTextos, fechaIdioma } from '@/utils/idioma'
 import { alCambiarDatos } from '@/utils/enVivo'
 
@@ -266,6 +271,7 @@ const t = useTextos({
     cafe: 'Café',
     disponible: 'Disponible',
     vendido: 'Ya vendido',
+    ejemplo: 'Ejemplo',
     puntos: 'puntos',
     escala: '(escala SCA)',
     msnm: 'msnm',
@@ -326,6 +332,7 @@ const t = useTextos({
     cafe: 'Coffee',
     disponible: 'Available',
     vendido: 'Sold',
+    ejemplo: 'Example',
     puntos: 'points',
     escala: '(SCA scale)',
     msnm: 'masl',
@@ -495,16 +502,7 @@ watch(filtros, () => {
 }, { deep: true })
 
 // ---------- Ayudas ----------
-function lugar (l) {
-  const o = l.origen || {}
-  return [o.municipio || o.comunidad, o.provincia, o.departamento].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ')
-}
 const lugarCorto = l => l.origen?.municipio || l.origen?.comunidad || l.origen?.departamento || ''
-
-function notas (l) {
-  const partes = String(l.notas_cata || '').split(/[,;]/).map(s => s.trim()).filter(Boolean)
-  return partes.length && partes.every(p => p.length <= 28) ? partes.slice(0, 5) : []
-}
 
 function coordenadas (l) {
   const partes = String(l.origen?.ubicacion || '').split(',').map(p => parseFloat(p.trim()))
@@ -1200,6 +1198,18 @@ onBeforeUnmount(() => {
   font-size: 0.75rem;
   background: rgb(255 246 232 / 0.16);
   border: 1px solid rgb(255 246 232 / 0.3);
+}
+.ejemplo {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: #fff6e8;
+  color: #5a3a12;
+}
+.ficha__enlace {
+  color: inherit;
+  text-underline-offset: 3px;
 }
 .calidad {
   position: relative;

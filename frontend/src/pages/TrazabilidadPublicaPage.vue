@@ -26,10 +26,16 @@
       </div>
 
       <template v-else-if="!cargando && lote">
+        <div v-if="esEjemplo(lote.codigo_trazabilidad)" class="aviso-ejemplo" role="note">
+          <q-icon name="info" size="22px" /> <span>{{ t.esEjemplo }}</span>
+        </div>
         <q-card flat bordered class="caja-tema q-pa-md q-mb-md">
           <div class="row items-center justify-between q-mb-sm">
             <div class="text-h6 text-brown-9">{{ lote.codigo_trazabilidad }}</div>
-            <q-badge :color="colorVerificacion" :label="etiquetaVerificacion" class="q-pa-sm" />
+            <div class="row items-center q-gutter-x-sm">
+              <q-badge :color="colorVerificacion" :label="etiquetaVerificacion" class="q-pa-sm" />
+              <BotonGuardar v-if="auth.rol === 'comprador' && lote.verificacion?.estado === 'verificado'" :lote="{ codigo: lote.codigo_trazabilidad }" />
+            </div>
           </div>
           <div class="text-body2">
             {{ lote.variedad_cafe }} · {{ lote.cantidad }} kg · {{ t.cosechado }} {{ formatearFecha(lote.fecha) }}
@@ -332,11 +338,12 @@ import ListaVerMas from '@/components/ListaVerMas.vue'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import { aFecha } from '@/utils/fechas'
 import { textoDuracion } from '@/utils/duracion'
-import { aQuintales, nivelSca, nombreProceso, nombreEtapa, nombreCertificacion, lugarParcela } from '@/utils/cafe'
+import { esEjemplo, aQuintales, nivelSca, nombreProceso, nombreEtapa, nombreCertificacion, lugarParcela } from '@/utils/cafe'
 import { descargarDesdeApi, mensajeDeError } from '@/utils/descargas'
 import { useAuthStore } from '@/stores/auth'
 import { useCompradorStore } from '@/stores/comprador'
 import DialogoPedido from '@/components/DialogoPedido.vue'
+import BotonGuardar from '@/components/BotonGuardar.vue'
 import { idioma, cambiarIdioma } from '@/utils/idioma'
 import { alCambiarDatos, enSilencio } from '@/utils/enVivo'
 
@@ -347,6 +354,7 @@ const $q = useQuasar()
 // Se recuerda en este navegador; la primera vez, el del navegador del comprador.
 const TEXTOS = {
   es: {
+    esEjemplo: 'Este café es un EJEMPLO: no existe. Sus datos son inventados, solo para mostrar cómo se ve el sistema.',
     subtitulo: 'Verificación pública de origen y trazabilidad',
     verMas: 'Ver más',
     verMenos: 'Ver menos',
@@ -427,6 +435,7 @@ const TEXTOS = {
     locale: 'es-BO'
   },
   en: {
+    esEjemplo: 'This coffee is an EXAMPLE: it does not exist. Its data is made up, only to show what the system looks like.',
     subtitulo: 'Public verification of origin and traceability',
     verMas: 'Show more',
     verMenos: 'Show less',
@@ -629,6 +638,13 @@ async function descargarCertificado () {
   const x = lote.value.exportacion
   const parcela = lote.value.parcela
 
+  // Un certificado de ejemplo no debe poder pasar por uno de verdad
+  if (esEjemplo(lote.value.codigo_trazabilidad)) {
+    doc.setTextColor(198, 40, 40)
+    linea(t.value.esEjemplo)
+    doc.setTextColor(0, 0, 0)
+    y += 4
+  }
   linea(`${p.codigo}: ${lote.value.codigo_trazabilidad}`)
   linea(`${p.variedad}: ${lote.value.variedad_cafe}`)
   linea(`${p.cantidad}: ${lote.value.cantidad} kg`)
@@ -701,11 +717,26 @@ async function enviarReclamo () {
 
 onMounted(() => {
   cargarLote()
-  if (auth.rol === 'comprador') comprador.cargarPedidos().catch(() => { /* se marca igual al pedir */ })
+  if (auth.rol === 'comprador') {
+    comprador.cargarPedidos().catch(() => { /* se marca igual al pedir */ })
+    comprador.cargarGuardados().catch(() => { /* el corazón se marca al tocarlo */ })
+  }
 })
 </script>
 
 <style scoped>
+.aviso-ejemplo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid #d4a62f;
+  background: #5a3a12;
+  color: #fff6e8;
+  font-weight: 600;
+}
 .pagina-publica {
   min-height: 100vh;
   background: var(--gradiente-fondo-pagina);

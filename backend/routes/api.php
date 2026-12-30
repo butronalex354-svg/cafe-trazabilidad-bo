@@ -140,7 +140,13 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         // "Avisame cuando haya cafe asi"
         Route::get('/comprador/avisos', [CompradorController::class, 'avisos']);
         Route::post('/comprador/avisos', [CompradorController::class, 'crearAviso'])->middleware('throttle:20,1,avisos');
+        Route::put('/comprador/avisos/{id}', [CompradorController::class, 'cambiarAviso'])->middleware('throttle:20,1,avisos');
         Route::delete('/comprador/avisos/{id}', [CompradorController::class, 'borrarAviso']);
+        // "Guardados" (corazon) y quien cultiva el cafe
+        Route::get('/comprador/guardados', [CompradorController::class, 'guardados']);
+        Route::post('/comprador/guardados', [CompradorController::class, 'guardar'])->middleware('throttle:60,1,guardados');
+        Route::delete('/comprador/guardados/{codigo}', [CompradorController::class, 'quitarGuardado']);
+        Route::get('/comprador/productores', [CompradorController::class, 'productores']);
     });
 
     // Modulo 6 - Verificacion (RF14-17): rol Verificador

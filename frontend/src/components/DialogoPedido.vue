@@ -14,6 +14,9 @@
       </q-card-section>
 
       <q-card-section class="q-pt-none">
+        <div v-if="esEjemplo(lote?.codigo)" class="aviso-ejemplo" role="note">
+          <q-icon name="info" size="18px" /> <span>{{ t.esEjemplo }}</span>
+        </div>
         <q-btn-toggle
           v-model="tipo"
           spread
@@ -104,7 +107,7 @@
 import { ref, computed } from 'vue'
 import { useQuasar } from 'quasar'
 import { useCompradorStore } from '@/stores/comprador'
-import { aQuintales, formatoNumero, KG_QUINTAL } from '@/utils/cafe'
+import { aQuintales, formatoNumero, KG_QUINTAL, esEjemplo } from '@/utils/cafe'
 import { idioma, localeIdioma, useTextos } from '@/utils/idioma'
 
 const props = defineProps({
@@ -124,6 +127,7 @@ const t = useTextos({
     titulo: 'Me interesa este café',
     tituloMuestra: 'Pedir una muestra',
     lote: 'Lote',
+    esEjemplo: 'Este café es un ejemplo, no existe. Puedes pedirlo para probar cómo funciona.',
     quieroComprar: 'Quiero comprarlo',
     quieroMuestra: 'Primero una muestra',
     ayudaCompra: 'Tu pedido le llega a la cooperativa. Te contesta por aquí (en "Mis pedidos" y en la campana) con el precio y cómo sería la entrega, y tú decides si aceptas.',
@@ -149,6 +153,7 @@ const t = useTextos({
     titulo: "I'm interested in this coffee",
     tituloMuestra: 'Request a sample',
     lote: 'Lot',
+    esEjemplo: 'This coffee is an example, it does not exist. You can request it to try how it works.',
     quieroComprar: 'I want to buy it',
     quieroMuestra: 'A sample first',
     ayudaCompra: 'Your request goes to the cooperative. They reply here (in "My requests" and the bell) with the price and delivery terms, and you decide whether to accept.',
@@ -249,6 +254,17 @@ async function enviar () {
 </script>
 
 <style scoped>
+.aviso-ejemplo {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #5a3a12;
+  color: #fff6e8;
+  font-size: .88rem;
+}
 .dialogo-pedido {
   width: 100%;
   max-width: 480px;

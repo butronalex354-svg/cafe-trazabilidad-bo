@@ -9,15 +9,32 @@ const MUESTRA_ABIERTA = ['pendiente', 'enviada']
 const esMuestra = p => p.tipo === 'muestra'
 const abierto = p => (esMuestra(p) ? MUESTRA_ABIERTA : COMPRA_ABIERTA).includes(p.estado)
 
+// Los corazones se mandan de a uno y en orden. Una lista de guardados pedida
+// antes del último toque ya no sirve: se descarta y se pide otra vez.
+let toques = 0
+let enCola = Promise.resolve()
+function enOrden (pedir) {
+  toques++
+  const turno = enCola.then(pedir)
+  enCola = turno.catch(() => {})
+  return turno
+}
+
 // Lo del comprador (cliente): sus pedidos y muestras, sus compras (los lotes
-// que se le vendieron, con su envío y documentos) y sus avisos de café nuevo.
+// que se le vendieron, con su envío y documentos), los cafés que guardó con el
+// corazón, quién los cultiva y sus avisos de café nuevo.
 export const useCompradorStore = defineStore('comprador', {
   state: () => ({
     pedidos: [],
     compras: [],
     avisos: [],
+    guardados: [],
+    productores: [],
     cargandoPedidos: false,
-    cargandoCompras: false
+    cargandoCompras: false,
+    cargandoAvisos: false,
+    cargandoGuardados: false,
+    cargandoProductores: false
   }),
 
   getters: {
@@ -28,6 +45,7 @@ export const useCompradorStore = defineStore('comprador', {
     codigosMuestras: (state) => new Set(
       state.pedidos.filter(p => esMuestra(p) && abierto(p)).map(p => p.lote?.codigo)
     ),
+    codigosGuardados: (state) => new Set(state.guardados.map(l => l.codigo)),
     pedidosAbiertos: (state) => state.pedidos.filter(abierto).length,
     // Ofertas esperando que diga sí o no
     ofertasPorResponder: (state) => state.pedidos.filter(p => p.estado === 'ofertado' && !p.oferta?.vencida).length
@@ -123,15 +141,79 @@ export const useCompradorStore = defineStore('comprador', {
       return descargarDesdeApi(`/comprador/compras/${lote.id}/parcela`, `parcela-${lote.codigo_trazabilidad}.geojson`)
     },
 
+    async cargarGuardados () {
+      if (!enSilencio()) this.cargandoGuardados = true
+      try {
+        let alPedir, lista
+        do {
+          // Primero se anota y después se espera: así un toque en el medio también cuenta
+          alPedir = toques
+          await enCola
+          lista = (await api.get('/comprador/guardados')).data
+        } while (alPedir !== toques)
+        this.guardados = lista
+      } finally {
+        this.cargandoGuardados = false
+      }
+    },
+
+    // El corazón: se marca al instante y, si el servidor dice que no, vuelve como estaba
+    async guardar (codigo, lote = null) {
+      const poner = l => { this.guardados = [l, ...this.guardados.filter(x => x.codigo !== codigo)] }
+      if (lote) poner(lote)
+      try {
+        const { data } = await enOrden(() => api.post('/comprador/guardados', { codigo }))
+        if (!lote) poner(data.lote)
+        return data
+      } catch (err) {
+        this.guardados = this.guardados.filter(l => l.codigo !== codigo)
+        throw err
+      }
+    },
+
+    async quitarGuardado (codigo) {
+      const lugar = this.guardados.findIndex(l => l.codigo === codigo)
+      const quitado = this.guardados[lugar]
+      this.guardados = this.guardados.filter(l => l.codigo !== codigo)
+      try {
+        const { data } = await enOrden(() => api.delete(`/comprador/guardados/${encodeURIComponent(codigo)}`))
+        return data
+      } catch (err) {
+        if (quitado) this.guardados = [...this.guardados.slice(0, lugar), quitado, ...this.guardados.slice(lugar)]
+        throw err
+      }
+    },
+
+    async cargarProductores () {
+      if (!enSilencio()) this.cargandoProductores = true
+      try {
+        const { data } = await api.get('/comprador/productores')
+        this.productores = data
+      } finally {
+        this.cargandoProductores = false
+      }
+    },
+
     async cargarAvisos () {
-      const { data } = await api.get('/comprador/avisos')
-      this.avisos = data
-      return data
+      if (!enSilencio()) this.cargandoAvisos = true
+      try {
+        const { data } = await api.get('/comprador/avisos')
+        this.avisos = data
+      } finally {
+        this.cargandoAvisos = false
+      }
     },
 
     async crearAviso (filtros) {
       const { data } = await api.post('/comprador/avisos', filtros)
       this.avisos.unshift(data.aviso)
+      return data
+    },
+
+    async cambiarAviso (id, filtros) {
+      const { data } = await api.put(`/comprador/avisos/${id}`, filtros)
+      const i = this.avisos.findIndex(a => a.id === id)
+      if (i >= 0) this.avisos.splice(i, 1, data.aviso)
       return data
     },
 

@@ -15,6 +15,9 @@ class Cosecha extends Model
      */
     protected $table = 'cosecha';
 
+    /** El codigo de los lotes de ejemplo (App\Support\CafeDeEjemplo): la pantalla les pone la etiqueta "Ejemplo" */
+    public const PREFIJO_EJEMPLO = 'EJEMPLO-';
+
     public $timestamps = false;
 
     protected $fillable = [

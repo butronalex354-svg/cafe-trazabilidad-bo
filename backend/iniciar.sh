@@ -10,6 +10,11 @@ php artisan db:seed --force
 # municipio) y el camino real de las etapas de envio ya cargadas.
 php artisan parcelas:completar-origen || echo "AVISO: no se pudo completar el origen de las parcelas"
 php artisan envios:calcular-rutas || echo "AVISO: no se pudieron calcular las rutas de los envios"
+# Cafe de ejemplo (siempre marcado "Ejemplo") para probar el catalogo sin datos
+# reales todavia. CAFE_DE_EJEMPLO=cargar lo pone; CAFE_DE_EJEMPLO=quitar lo borra.
+case "${CAFE_DE_EJEMPLO:-}" in
+  cargar|quitar) php artisan ejemplos:cafe "$CAFE_DE_EJEMPLO" || echo "AVISO: no se pudo $CAFE_DE_EJEMPLO el cafe de ejemplo" ;;
+esac
 # Las fotos subidas viven en storage/app/public (en Railway, un Volume montado ahi)
 php artisan storage:link --force >/dev/null 2>&1 || true
 php artisan l5-swagger:generate >/dev/null 2>&1 || echo "AVISO: no se genero la documentacion Swagger"

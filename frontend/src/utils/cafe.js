@@ -62,6 +62,8 @@ export const CERTIFICACIONES = {
   otra: { es: 'Otra', en: 'Other' }
 }
 export function nombreCertificacion (c, idioma = 'es') {
+  // En inglés, las conocidas van traducidas (el nombre guardado está en español)
+  if (idioma === 'en' && c.tipo !== 'otra' && CERTIFICACIONES[c.tipo]) return CERTIFICACIONES[c.tipo].en
   return c.nombre || CERTIFICACIONES[c.tipo]?.[idioma] || c.tipo
 }
 
@@ -115,4 +117,37 @@ export function textoPrecio (oferta, idioma = 'es') {
     principal: `${mon} ${num(oferta.precio)} ${(UNIDADES[idioma] || UNIDADES.es)[unidad] || ''}`.trim(),
     equivalencias: otras.length ? `≈ ${otras.join(' · ')}` : ''
   }
+}
+
+// ---- Lotes del catálogo (GET /catalogo) ----
+
+// "Caranavi, Nor Yungas, La Paz"
+export function lugarLote (l) {
+  const o = l?.origen || {}
+  return [o.municipio || o.comunidad, o.provincia, o.departamento].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ')
+}
+
+// "Chocolate, frutos rojos, panela" -> etiquetas. Si es una frase larga, lista vacía (se muestra entera).
+export function notasCata (l) {
+  const partes = String(l?.notas_cata || '').split(/[,;]/).map(s => s.trim()).filter(Boolean)
+  return partes.length && partes.every(p => p.length <= 28) ? partes.slice(0, 5) : []
+}
+
+// Lotes de ejemplo (backend App\\Support\\CafeDeEjemplo): siempre van con la etiqueta "Ejemplo"
+export const esEjemplo = codigo => String(codigo || '').startsWith('EJEMPLO-')
+
+// Un aviso de "café así" en palabras: "La Paz · Lavado · 85 puntos o más"
+export function describirAviso (filtros, idioma = 'es') {
+  const f = filtros || {}
+  const locale = idioma === 'en' ? 'en-US' : 'es-BO'
+  const en = idioma === 'en'
+  const partes = []
+  if (f.buscar) partes.push(`"${f.buscar}"`)
+  if (f.departamento) partes.push(f.departamento)
+  if (f.proceso) partes.push(nombreProceso(f.proceso, idioma))
+  if (f.variedad) partes.push(f.variedad)
+  if (f.puntaje_min) partes.push(`${formatoNumero(f.puntaje_min, 2, locale)} ${en ? 'points or more' : 'puntos o más'}`)
+  if (f.altitud_min) partes.push(en ? `from ${formatoNumero(f.altitud_min, 0, locale)} masl` : `desde ${formatoNumero(f.altitud_min, 0, locale)} msnm`)
+  if (f.certificacion) partes.push(CERTIFICACIONES[f.certificacion]?.[idioma] || f.certificacion)
+  return partes.join(' · ')
 }

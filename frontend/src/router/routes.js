@@ -54,15 +54,19 @@ const routes = [
     ]
   },
   {
-    // Comprador (cliente): el cafe disponible, sus pedidos y sus compras
+    // Comprador (cliente): el cafe disponible, quien lo cultiva, lo que guardo,
+    // sus pedidos, sus compras y sus avisos
     path: '/comprador',
     component: () => import('@/layouts/MainLayout.vue'),
     meta: { requiresAuth: true, rol: 'comprador' },
     children: [
       { path: '', component: () => import('@/pages/CompradorCatalogoPage.vue') },
       { path: 'mapa', component: () => import('@/pages/CompradorMapaPage.vue') },
+      { path: 'productores', component: () => import('@/pages/CompradorProductoresPage.vue') },
+      { path: 'guardados', component: () => import('@/pages/CompradorGuardadosPage.vue') },
       { path: 'pedidos', component: () => import('@/pages/CompradorPedidosPage.vue') },
-      { path: 'compras', component: () => import('@/pages/CompradorComprasPage.vue') }
+      { path: 'compras', component: () => import('@/pages/CompradorComprasPage.vue') },
+      { path: 'avisos', component: () => import('@/pages/CompradorAvisosPage.vue') }
     ]
   },
   {

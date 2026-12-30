@@ -334,8 +334,11 @@ const TEXTOS_PANEL = {
     menuComprador: [
       { label: 'Café disponible', detalle: 'Lotes verificados', corto: 'Café' },
       { label: 'Mapa del café', detalle: 'Las parcelas, en vivo', corto: 'Mapa' },
+      { label: 'Productores', detalle: 'Quién cultiva el café' },
+      { label: 'Guardados', detalle: 'Tus favoritos, para comparar' },
       { label: 'Mis pedidos', detalle: 'Lo que pediste', corto: 'Pedidos' },
-      { label: 'Mis compras', detalle: 'Envío y documentos', corto: 'Compras' }
+      { label: 'Mis compras', detalle: 'Envío y documentos', corto: 'Compras' },
+      { label: 'Mis avisos', detalle: 'Cuando haya café así', corto: 'Avisos' }
     ]
   },
   en: {
@@ -358,8 +361,11 @@ const TEXTOS_PANEL = {
     menuComprador: [
       { label: 'Available coffee', detalle: 'Verified lots', corto: 'Coffee' },
       { label: 'Coffee map', detalle: 'The farms, live', corto: 'Map' },
+      { label: 'Producers', detalle: 'Who grows the coffee' },
+      { label: 'Saved', detalle: 'Your favorites, to compare' },
       { label: 'My requests', detalle: 'What you asked for', corto: 'Requests' },
-      { label: 'My purchases', detalle: 'Shipment and documents', corto: 'Purchases' }
+      { label: 'My purchases', detalle: 'Shipment and documents', corto: 'Purchases' },
+      { label: 'My alerts', detalle: 'When there is coffee like this', corto: 'Alerts' }
     ]
   }
 }
@@ -402,12 +408,15 @@ const itemsMenu = computed(() => {
     ]
   }
   if (auth.rol === 'comprador') {
-    const [cafe, mapa, pedidos, compras] = tl.value.menuComprador
+    const [cafe, mapa, productores, guardados, pedidos, compras, avisos] = tl.value.menuComprador
     return [
       { ...cafe, icono: 'local_cafe', ruta: '/comprador', grupo: 1 },
       { ...mapa, icono: 'map', ruta: '/comprador/mapa', grupo: 1 },
-      { ...pedidos, icono: 'shopping_bag', ruta: '/comprador/pedidos', grupo: 1, badge: comprador.pedidosAbiertos || null },
-      { ...compras, icono: 'local_shipping', ruta: '/comprador/compras', grupo: 1 }
+      { ...productores, icono: 'agriculture', ruta: '/comprador/productores', grupo: 1 },
+      { ...guardados, icono: 'favorite_border', ruta: '/comprador/guardados', grupo: 1 },
+      { ...pedidos, icono: 'shopping_bag', ruta: '/comprador/pedidos', grupo: 2, badge: comprador.pedidosAbiertos || null },
+      { ...compras, icono: 'local_shipping', ruta: '/comprador/compras', grupo: 2 },
+      { ...avisos, icono: 'notifications_active', ruta: '/comprador/avisos', grupo: 2 }
     ]
   }
   if (auth.rol !== 'productor') {
@@ -540,7 +549,8 @@ alCambiarDatos(() => {
     auth.rol === 'administrador' && !en('/administrador/reclamos') ? admin.cargarReclamos('pendiente') : null,
     auth.rol === 'administrador' && !en('/administrador/exportacion') ? admin.cargarLotesParaExportar() : null,
     auth.rol === 'administrador' ? admin.contarPedidosPendientes() : null,
-    auth.rol === 'comprador' && !en('/comprador/pedidos') ? comprador.cargarPedidos() : null
+    auth.rol === 'comprador' && !en('/comprador/pedidos') ? comprador.cargarPedidos() : null,
+    auth.rol === 'comprador' && !en('/comprador/guardados') ? comprador.cargarGuardados() : null
   ])
 })
 watch(() => route.fullPath, () => cargarNotificaciones())
@@ -561,6 +571,7 @@ onMounted(() => {
   }
   if (auth.rol === 'comprador') {
     comprador.cargarPedidos().catch(() => {})
+    comprador.cargarGuardados().catch(() => {})
     sincronizarIdiomaComprador()
   }
 })
@@ -785,7 +796,9 @@ const ayudaPorRol = {
   comprador: [
     { icono: 'local_cafe', titulo: 'Buscar café', texto: 'En "Café disponible" filtra por departamento, proceso, altura o puntaje. "Ver su historia" te muestra la parcela, cada etapa y la calidad.' },
     { icono: 'map', titulo: 'Mapa del café', texto: 'En "Mapa del café" ves dónde está cada parcela. Toca un pin para ver su calidad y su recorrido. Se actualiza solo: el café nuevo aparece sin recargar y, si compraste, ves tu camión o tu barco moverse.' },
-    { icono: 'notifications_active', titulo: 'Avisos de café nuevo', texto: 'Con los filtros puestos, aprieta "Avísame cuando haya café así": cuando se verifique un lote así, te llega a la campana y al correo.' },
+    { icono: 'agriculture', titulo: 'Productores', texto: 'En "Productores" ves quién cultiva el café: su zona, sus parcelas, sus certificaciones y todos sus lotes. Para hablar con él, pide su café: la cooperativa te contesta.' },
+    { icono: 'favorite_border', titulo: 'Guardar y comparar', texto: 'Toca el corazón de un café para guardarlo. En "Guardados" marca dos o tres y aprieta "Comparar" para verlos lado a lado.' },
+    { icono: 'notifications_active', titulo: 'Avisos de café nuevo', texto: 'En "Mis avisos" dices qué café buscas; también con los filtros puestos, en "Avísame cuando haya café así". Cuando se verifique uno, te llega a la campana y al correo. Los cambias o borras cuando quieras.' },
     { icono: 'science', titulo: 'Muestra u oferta', texto: 'En "Me interesa" pide una muestra o el lote. La cooperativa te manda su oferta con precio y entrega; la aceptas en "Mis pedidos".' },
     { icono: 'local_shipping', titulo: 'Seguir tu compra', texto: 'En "Mis compras" ves dónde está, cuándo llega, bajas sus documentos y la ubicación de la parcela (EUDR), y nos dices cómo te llegó.' },
     { icono: 'support_agent', titulo: '¿Algún problema?', texto: 'En "Mis compras", "Tengo un problema" le llega a la cooperativa; te responde ahí y por correo.' }
@@ -793,7 +806,9 @@ const ayudaPorRol = {
   compradorEn: [
     { icono: 'local_cafe', titulo: 'Find coffee', texto: 'In "Available coffee" filter by region, process, altitude or score. "See its story" shows the plot, every step and the quality.' },
     { icono: 'map', titulo: 'Coffee map', texto: 'In "Coffee map" you see where each farm is. Tap a pin to see its quality and its journey. It updates by itself: new coffee shows up without reloading and, if you bought, you see your truck or ship move.' },
-    { icono: 'notifications_active', titulo: 'New coffee alerts', texto: 'With filters set, press "Alert me when there is coffee like this": when a lot like that is verified, you get it in the bell and by email.' },
+    { icono: 'agriculture', titulo: 'Producers', texto: 'In "Producers" you see who grows the coffee: their area, farms, certifications and all their lots. To talk to them, request their coffee: the cooperative replies.' },
+    { icono: 'favorite_border', titulo: 'Save and compare', texto: 'Tap the heart on a coffee to save it. In "Saved" pick two or three and press "Compare" to see them side by side.' },
+    { icono: 'notifications_active', titulo: 'New coffee alerts', texto: 'In "My alerts" you say what coffee you want; also with filters set, in "Alert me when there is coffee like this". When one is verified, you get it in the bell and by email. Change or delete them any time.' },
     { icono: 'science', titulo: 'Sample or offer', texto: 'In "I\'m interested" ask for a sample or the lot. The cooperative sends its offer with price and delivery terms; you accept it in "My requests".' },
     { icono: 'local_shipping', titulo: 'Track your purchase', texto: 'In "My purchases" see where it is, when it arrives, download its documents and the plot location (EUDR), and tell us how it arrived.' },
     { icono: 'support_agent', titulo: 'Any problem?', texto: 'In "My purchases", "I have a problem" reaches the cooperative; they reply there and by email.' }
