@@ -264,6 +264,7 @@ import { useProduccionStore } from '@/stores/produccion'
 import { useMonitoreoStore } from '@/stores/monitoreo'
 import { urlDelBackend } from '@/utils/backend'
 import { aFecha, diasPermitidos, mesActual } from '@/utils/fechas'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const produccion = useProduccionStore()
@@ -297,6 +298,13 @@ async function cargarTodoDeParcela (parcelaId) {
   }
   await monitoreo.cargarObservaciones(parcelaId)
 }
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+// (el clima no: viene de afuera y no cambia porque alguien guarde algo)
+alCambiarDatos(() => Promise.all([
+  produccion.cargarParcelas(),
+  parcelaSeleccionada.value ? monitoreo.cargarObservaciones(parcelaSeleccionada.value) : null
+]))
 
 watch(parcelaSeleccionada, (id) => {
   cargarTodoDeParcela(id)

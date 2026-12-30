@@ -338,6 +338,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useCompradorStore } from '@/stores/comprador'
 import DialogoPedido from '@/components/DialogoPedido.vue'
 import { idioma, cambiarIdioma } from '@/utils/idioma'
+import { alCambiarDatos, enSilencio } from '@/utils/enVivo'
 
 const route = useRoute()
 const $q = useQuasar()
@@ -586,17 +587,24 @@ async function descargarDocumento (d) {
 }
 
 async function cargarLote () {
-  cargando.value = true
-  error.value = false
+  // Al ponerse al día sola no se tapa la página ni se borra lo que ya se ve
+  const silencioso = enSilencio() && !!lote.value
+  if (!silencioso) {
+    cargando.value = true
+    error.value = false
+  }
   try {
     const { data } = await api.get(`/trazabilidad/${route.params.codigo}`)
     lote.value = data
   } catch {
-    error.value = true
+    if (!silencioso) error.value = true
   } finally {
     cargando.value = false
   }
 }
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(cargarLote)
 
 async function descargarCertificado () {
   const { jsPDF } = await import('jspdf')

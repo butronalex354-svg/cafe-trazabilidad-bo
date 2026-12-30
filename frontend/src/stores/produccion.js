@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
+import { enSilencio } from '@/utils/enVivo'
 import { aFormData, descargarDesdeApi } from '@/utils/descargas'
 
 // Módulo 1 - Producción (RF01-03): perfil del productor, parcelas y cosechas.
@@ -26,7 +27,7 @@ export const useProduccionStore = defineStore('produccion', {
     },
 
     async cargarParcelas () {
-      this.cargando = true
+      if (!enSilencio()) this.cargando = true
       try {
         const { data } = await api.get('/parcelas')
         this.parcelas = data
@@ -54,7 +55,7 @@ export const useProduccionStore = defineStore('produccion', {
     },
 
     async cargarCosechas (parcelaId = null) {
-      this.cargando = true
+      if (!enSilencio()) this.cargando = true
       try {
         const { data } = await api.get('/cosechas', { params: parcelaId ? { parcela_id: parcelaId } : {} })
         if (parcelaId) {

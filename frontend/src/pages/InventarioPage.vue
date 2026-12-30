@@ -167,6 +167,7 @@ import { useQuasar } from 'quasar'
 import { useProduccionStore } from '@/stores/produccion'
 import { useInventarioStore } from '@/stores/inventario'
 import { aQuintales, formatoNumero } from '@/utils/cafe'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const produccion = useProduccionStore()
@@ -286,6 +287,9 @@ onMounted(async () => {
   cargandoParcelas.value = false
   await inventario.cargarInventario()
 })
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(() => Promise.all([produccion.cargarParcelas(), inventario.cargarInventario()]))
 </script>
 
 <style scoped>

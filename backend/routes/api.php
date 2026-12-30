@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AjustesController;
 use App\Http\Controllers\Api\AlertaController;
 use App\Http\Controllers\Api\ArchivoController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CambiosController;
 use App\Http\Controllers\Api\CertificacionController;
 use App\Http\Controllers\Api\CatalogoCafeController;
 use App\Http\Controllers\Api\CatalogoController;
@@ -39,6 +40,9 @@ Route::post('/register', [AuthController::class, 'register'])->middleware('throt
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:6,1,login');
 // "¿Olvidaste tu contraseña?": el pedido le llega al Administrador
 Route::post('/password/olvide', [PasswordOlvidadaController::class, 'pedir'])->middleware('throttle:3,1,olvide');
+
+// Las pantallas abiertas preguntan si hubo algo nuevo para ponerse al dia solas
+Route::get('/cambios', [CambiosController::class, 'version'])->middleware('throttle:240,1,cambios');
 
 // Login con Google (navegacion de pagina completa, no JSON -- ver GoogleAuthController).
 Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect'])->middleware('throttle:10,1,google');

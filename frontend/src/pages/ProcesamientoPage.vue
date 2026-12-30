@@ -180,6 +180,7 @@ import { useProcesamientoStore } from '@/stores/procesamiento'
 import { aFecha, diasPermitidos, mesActual } from '@/utils/fechas'
 import { textoDuracion } from '@/utils/duracion'
 import { PROCESOS, nombreProceso, aQuintales, aSacos, formatoNumero } from '@/utils/cafe'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const produccion = useProduccionStore()
@@ -318,6 +319,13 @@ watch(parcelaSeleccionada, (id) => {
 watch(loteSeleccionado, (id) => {
   if (id) procesamiento.cargarEtapas(id)
 })
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(() => Promise.all([
+  produccion.cargarParcelas(),
+  parcelaSeleccionada.value ? produccion.cargarCosechas(parcelaSeleccionada.value) : null,
+  loteSeleccionado.value ? procesamiento.cargarEtapas(loteSeleccionado.value) : null
+]))
 
 // --- Registrar etapa ---
 const dlgEtapa = ref(false)

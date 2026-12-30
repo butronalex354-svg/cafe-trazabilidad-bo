@@ -353,6 +353,7 @@ import { useQuasar } from 'quasar'
 import { useAdministradorStore } from '@/stores/administrador'
 import { useAuthStore } from '@/stores/auth'
 import { reglaPassword, passwordValida, MENSAJE_PASSWORD, mensajeDeError } from '@/utils/validacionPassword'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const admin = useAdministradorStore()
@@ -569,6 +570,9 @@ async function rechazar (u) {
 onMounted(async () => {
   await Promise.all([admin.cargarUsuarios(), admin.cargarReportes()])
 })
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(() => Promise.all([admin.cargarUsuarios({ rol: filtroRol.value }), admin.cargarReportes()]))
 </script>
 
 <style scoped>

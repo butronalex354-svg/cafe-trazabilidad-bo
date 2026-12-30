@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
+import { enSilencio } from '@/utils/enVivo'
 import { aFormData, descargarDesdeApi } from '@/utils/descargas'
 
 // Panel del Administrador: aprobacion de cuentas (RF25) y reportes
@@ -31,7 +32,7 @@ export const useAdministradorStore = defineStore('administrador', {
 
   actions: {
     async cargarUsuarios ({ rol = null, estado = null } = {}) {
-      this.cargando = true
+      if (!enSilencio()) this.cargando = true
       try {
         const params = {}
         if (rol) params.rol = rol
@@ -99,7 +100,7 @@ export const useAdministradorStore = defineStore('administrador', {
     // Auditoría de a 20: con "agregar" trae la página siguiente ("Ver más")
     // y la suma a la lista; sin "agregar" empieza de nuevo con los filtros.
     async cargarAuditoria (filtros = {}, { agregar = false } = {}) {
-      this.cargandoAuditoria = true
+      if (!enSilencio()) this.cargandoAuditoria = true
       try {
         const pagina = agregar ? this.auditoriaPagina + 1 : 1
         const { data } = await api.get('/administrador/auditoria', { params: { ...filtros, pagina } })
@@ -113,7 +114,7 @@ export const useAdministradorStore = defineStore('administrador', {
     },
 
     async cargarLotesParaExportar () {
-      this.cargando = true
+      if (!enSilencio()) this.cargando = true
       try {
         const { data } = await api.get('/administrador/lotes-para-exportar')
         this.lotesParaExportar = data
@@ -131,7 +132,7 @@ export const useAdministradorStore = defineStore('administrador', {
     },
 
     async cargarLotesExportados () {
-      this.cargando = true
+      if (!enSilencio()) this.cargando = true
       try {
         const { data } = await api.get('/administrador/lotes-exportados')
         this.lotesExportados = data
@@ -231,7 +232,7 @@ export const useAdministradorStore = defineStore('administrador', {
     },
 
     async cargarReclamos (estado = null) {
-      this.cargando = true
+      if (!enSilencio()) this.cargando = true
       try {
         const { data } = await api.get('/administrador/reclamos', { params: estado ? { estado } : {} })
         this.reclamos = data
@@ -248,7 +249,7 @@ export const useAdministradorStore = defineStore('administrador', {
     },
 
     async buscarLotes (filtros = {}) {
-      this.cargando = true
+      if (!enSilencio()) this.cargando = true
       try {
         const { data } = await api.get('/administrador/lotes/buscar', { params: filtros })
         this.resultadosBusqueda = data

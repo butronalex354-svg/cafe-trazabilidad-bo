@@ -216,6 +216,7 @@ import { useVerificacionStore } from '@/stores/verificacion'
 import { useAdministradorStore } from '@/stores/administrador'
 import { useCompradorStore } from '@/stores/comprador'
 import { api } from '@/boot/axios'
+import { alCambiarDatos } from '@/utils/enVivo'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import BarraCelular from '@/components/BarraCelular.vue'
 import PanelAjustes from '@/components/PanelAjustes.vue'
@@ -526,6 +527,22 @@ onMounted(() => {
   temporizadorNotificaciones = setInterval(cargarNotificaciones, 60000)
 })
 onBeforeUnmount(() => clearInterval(temporizadorNotificaciones))
+
+// Cuando alguien guarda algo: la campana y los globitos del menú se ponen al
+// día solos. Lo que ya recarga la pantalla abierta no se pide dos veces (y
+// así tampoco se le cambia el filtro que eligió en esa pantalla).
+alCambiarDatos(() => {
+  const en = (ruta) => route.path.startsWith(ruta)
+  return Promise.all([
+    cargarNotificaciones(),
+    auth.rol === 'productor' && !en('/productor/calidad') ? calidad.cargarAlertas() : null,
+    auth.rol === 'verificador' ? verificacion.cargarContadorPendientes() : null,
+    auth.rol === 'administrador' && !en('/administrador/reclamos') ? admin.cargarReclamos('pendiente') : null,
+    auth.rol === 'administrador' && !en('/administrador/exportacion') ? admin.cargarLotesParaExportar() : null,
+    auth.rol === 'administrador' ? admin.contarPedidosPendientes() : null,
+    auth.rol === 'comprador' && !en('/comprador/pedidos') ? comprador.cargarPedidos() : null
+  ])
+})
 watch(() => route.fullPath, () => cargarNotificaciones())
 
 // Carga el conteo real de alertas no leidas para el globito del menu

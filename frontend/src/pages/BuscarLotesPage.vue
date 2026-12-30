@@ -154,6 +154,7 @@ import { useRoute } from 'vue-router'
 import { useAdministradorStore } from '@/stores/administrador'
 import ParcelaMapView from '@/components/ParcelaMapView.vue'
 import { aFecha } from '@/utils/fechas'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const admin = useAdministradorStore()
 const route = useRoute()
@@ -211,6 +212,8 @@ function buscar () {
     desde: filtros.value.desde || undefined
   })
 }
+
+alCambiarDatos(buscar)
 
 function limpiar () {
   filtros.value = { q: '', estado_verificacion: null, estado_inventario: null, desde: '' }

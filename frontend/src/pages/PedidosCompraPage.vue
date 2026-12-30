@@ -251,6 +251,7 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useQuasar } from 'quasar'
 import { useAdministradorStore } from '@/stores/administrador'
 import { aQuintales, formatoNumero, KG_QUINTAL, ENTREGAS, textoPrecio } from '@/utils/cafe'
+import { alCambiarDatos, enSilencio } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const admin = useAdministradorStore()
@@ -311,17 +312,21 @@ const filtro = ref('abiertos')
 const cargando = ref(false)
 
 async function cargar () {
-  cargando.value = true
+  const silencioso = enSilencio()
+  if (!silencioso) cargando.value = true
   try {
     await admin.cargarPedidos(filtro.value)
   } catch {
-    $q.notify({ type: 'negative', message: 'No se pudieron cargar los pedidos.' })
+    if (!silencioso) $q.notify({ type: 'negative', message: 'No se pudieron cargar los pedidos.' })
   } finally {
     cargando.value = false
   }
 }
 watch(filtro, cargar)
 onMounted(cargar)
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(cargar)
 
 function cuando (iso) {
   if (!iso) return ''

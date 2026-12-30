@@ -209,6 +209,7 @@ import { textoDuracion } from '@/utils/duracion'
 import { bordeValido } from '@/utils/geo'
 import { lugarParcela, nombreProceso, nombreEtapa, nivelSca } from '@/utils/cafe'
 import { aFecha } from '@/utils/fechas'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const route = useRoute()
@@ -259,6 +260,9 @@ const mensajeVacio = computed(() => (vaciosPorEstado[route.meta.estadoFiltro] ||
 watch(() => route.meta.estadoFiltro, (estado) => {
   verificacion.cargarSolicitudes(estado)
 }, { immediate: true })
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(() => verificacion.cargarSolicitudes(route.meta.estadoFiltro))
 
 const opcionesResolucion = [
   { label: 'Verificado', value: 'verificado' },

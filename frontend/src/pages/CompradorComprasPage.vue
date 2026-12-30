@@ -230,6 +230,7 @@ import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
 import { formatoNumero, lugarParcela } from '@/utils/cafe'
 import { mensajeDeError } from '@/utils/descargas'
 import { idioma, localeIdioma, useTextos, fechaIdioma } from '@/utils/idioma'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const comprador = useCompradorStore()
@@ -501,6 +502,9 @@ onMounted(() => {
     $q.notify({ type: 'negative', message: t.value.errorCarga })
   })
 })
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(() => comprador.cargarCompras())
 </script>
 
 <style scoped>

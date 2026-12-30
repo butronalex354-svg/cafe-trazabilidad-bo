@@ -102,6 +102,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useQuasar } from 'quasar'
 import { useAdministradorStore } from '@/stores/administrador'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const admin = useAdministradorStore()
@@ -140,6 +141,9 @@ async function atender () {
 onMounted(() => {
   admin.cargarReclamos()
 })
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(() => admin.cargarReclamos(filtroEstado.value))
 </script>
 
 <style scoped>

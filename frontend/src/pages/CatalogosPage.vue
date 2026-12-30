@@ -54,13 +54,14 @@
 import { ref, onMounted } from 'vue'
 import { useQuasar } from 'quasar'
 import { api } from '@/boot/axios'
+import { alCambiarDatos, enSilencio } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const variedades = ref([])
 const cargando = ref(true)
 
 async function cargar () {
-  cargando.value = true
+  if (!enSilencio()) cargando.value = true
   try {
     const { data } = await api.get('/catalogos/variedades-cafe', { params: { todas: 1 } })
     variedades.value = data
@@ -118,4 +119,7 @@ async function alternarActivo (v) {
 }
 
 onMounted(cargar)
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(cargar)
 </script>

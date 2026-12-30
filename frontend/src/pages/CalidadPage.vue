@@ -365,6 +365,7 @@ import { useCalidadStore } from '@/stores/calidad'
 import { urlDelBackend } from '@/utils/backend'
 import { aFecha, diasPermitidos, mesActual } from '@/utils/fechas'
 import { nivelSca, formatoNumero } from '@/utils/cafe'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const route = useRoute()
@@ -440,6 +441,18 @@ async function cargarTodoDeParcela (parcelaId) {
 
 watch(parcelaSeleccionada, (id) => {
   cargarTodoDeParcela(id)
+})
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(() => {
+  const parcela = parcelaSeleccionada.value
+  return Promise.all([
+    produccion.cargarParcelas(),
+    calidad.cargarAlertas(),
+    parcela ? calidad.cargarDiagnosticos(parcela) : null,
+    parcela ? produccion.cargarCosechas(parcela) : null,
+    loteSeleccionado.value ? calidad.cargarControlesCalidad(loteSeleccionado.value) : null
+  ])
 })
 
 // --- Diagnostico ---

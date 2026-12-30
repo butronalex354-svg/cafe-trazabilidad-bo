@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
+import { enSilencio } from '@/utils/enVivo'
 import { descargarDesdeApi } from '@/utils/descargas'
 
 const COMPRA_ABIERTA = ['pendiente', 'respondido', 'ofertado', 'aceptado']
@@ -34,7 +35,7 @@ export const useCompradorStore = defineStore('comprador', {
 
   actions: {
     async cargarPedidos () {
-      this.cargandoPedidos = true
+      if (!enSilencio()) this.cargandoPedidos = true
       try {
         const { data } = await api.get('/comprador/pedidos')
         this.pedidos = data
@@ -87,7 +88,7 @@ export const useCompradorStore = defineStore('comprador', {
     },
 
     async cargarCompras () {
-      this.cargandoCompras = true
+      if (!enSilencio()) this.cargandoCompras = true
       try {
         const { data } = await api.get('/comprador/compras')
         this.compras = data

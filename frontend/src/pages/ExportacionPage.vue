@@ -487,6 +487,7 @@ import { mensajeDeError } from '@/utils/descargas'
 import MapaCafe from '@/components/mapa/MapaCafe.vue'
 import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
 import { api } from '@/boot/axios'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const admin = useAdministradorStore()
@@ -930,6 +931,8 @@ function eliminarDocumento (c, d) {
     }
   })
 }
+
+alCambiarDatos(() => Promise.all([admin.cargarLotesExportados(), admin.cargarLotesParaExportar()]))
 
 onMounted(async () => {
   admin.cargarLotesExportados()

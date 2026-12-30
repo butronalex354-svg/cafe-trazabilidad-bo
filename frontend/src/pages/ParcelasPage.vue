@@ -276,6 +276,7 @@ import { bordeValido } from '@/utils/geo'
 import { lugarParcela, nombreCertificacion } from '@/utils/cafe'
 import { aFecha } from '@/utils/fechas'
 import { mensajeDeError } from '@/utils/descargas'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const router = useRouter()
@@ -498,6 +499,9 @@ function verLotes (parcela) {
 onMounted(async () => {
   await Promise.all([produccion.cargarPerfil(), produccion.cargarParcelas(), produccion.cargarCertificaciones().catch(() => {})])
 })
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(() => Promise.all([produccion.cargarPerfil(), produccion.cargarParcelas(), produccion.cargarCertificaciones()]))
 </script>
 
 <style scoped>

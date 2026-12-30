@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
+import { enSilencio } from '@/utils/enVivo'
 
 // Módulo 6 - Inventario (RF13): stock disponible por lote y su estado
 // (en proceso -> terminado -> exportado).
@@ -11,7 +12,7 @@ export const useInventarioStore = defineStore('inventario', {
 
   actions: {
     async cargarInventario ({ parcelaId = null, estado = null } = {}) {
-      this.cargando = true
+      if (!enSilencio()) this.cargando = true
       try {
         const params = {}
         if (parcelaId) params.parcela_id = parcelaId

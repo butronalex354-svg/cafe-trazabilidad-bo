@@ -232,6 +232,7 @@ import { areaParcela, areaAproximada, iconoPin, iconoVehiculo, lineaGps, escapar
 import { bordeValido, centro, formatoHa } from '@/utils/geo'
 import { formatoNumero, nivelSca, nombreProceso, nombreEtapa, nombreCertificacion } from '@/utils/cafe'
 import { idioma, localeIdioma, useTextos, fechaIdioma } from '@/utils/idioma'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const route = useRoute()
@@ -814,6 +815,9 @@ function alVolverALaPestana () {
   cargar({ silencioso: true })
   cargarEnvios()
 }
+
+// Apenas alguien guarda algo (un lote nuevo, una etapa del envío), sin esperar la vuelta de 45 segundos
+alCambiarDatos(() => Promise.all([cargar({ silencioso: true }), cargarEnvios()]))
 
 onMounted(async () => {
   cargarFiltros()

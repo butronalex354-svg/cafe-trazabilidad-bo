@@ -32,6 +32,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { api } from '@/boot/axios'
+import { alCambiarDatos, enSilencio } from '@/utils/enVivo'
 
 const historial = ref([])
 const cargando = ref(true)
@@ -50,13 +51,18 @@ function formatearFecha (fecha) {
   return new Date(fecha).toLocaleString('es-BO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-onMounted(async () => {
-  cargando.value = true
+async function cargar () {
+  if (!enSilencio()) cargando.value = true
   try {
     const { data } = await api.get('/verificador/mi-historial')
     historial.value = data
   } finally {
     cargando.value = false
   }
-})
+}
+
+onMounted(cargar)
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(cargar)
 </script>

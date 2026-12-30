@@ -155,6 +155,7 @@ import { api } from '@/boot/axios'
 import { useAuthStore } from '@/stores/auth'
 import { useProduccionStore } from '@/stores/produccion'
 import { aFecha } from '@/utils/fechas'
+import { alCambiarDatos, enSilencio } from '@/utils/enVivo'
 
 const auth = useAuthStore()
 const produccion = useProduccionStore()
@@ -168,16 +169,22 @@ const cargandoInteres = ref(false)
 const seccionCompradores = ref(null)
 
 async function cargarInteres () {
-  cargandoInteres.value = true
+  const silencioso = enSilencio()
+  if (!silencioso) cargandoInteres.value = true
   try {
     const { data } = await api.get('/productor/compradores')
     interes.value = data
   } catch {
-    interes.value = []
+    if (!silencioso) interes.value = []
   } finally {
     cargandoInteres.value = false
   }
 }
+
+alCambiarDatos(() => {
+  if (auth.rol !== 'productor') return
+  return Promise.all([produccion.cargarPerfil(), produccion.cargarParcelas(), produccion.cargarCosechas(), cargarInteres()])
+})
 
 const formatoPuntaje = n => Number(n).toLocaleString('es-BO', { maximumFractionDigits: 2 })
 

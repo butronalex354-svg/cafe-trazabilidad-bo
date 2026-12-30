@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
+import { enSilencio } from '@/utils/enVivo'
 
 // Módulo 4 - Calidad (RF06-10): diagnóstico de IA (subida de foto + resultado),
 // alertas automáticas, y control de calidad manual por lote.
@@ -25,7 +26,7 @@ export const useCalidadStore = defineStore('calidad', {
 
   actions: {
     async cargarDiagnosticos (parcelaId = null) {
-      this.cargandoDiagnosticos = true
+      if (!enSilencio()) this.cargandoDiagnosticos = true
       try {
         const { data } = await api.get('/diagnosticos', { params: parcelaId ? { parcela_id: parcelaId } : {} })
         this.diagnosticos = data
@@ -57,7 +58,7 @@ export const useCalidadStore = defineStore('calidad', {
     },
 
     async cargarAlertas () {
-      this.cargandoAlertas = true
+      if (!enSilencio()) this.cargandoAlertas = true
       try {
         const { data } = await api.get('/alertas')
         this.alertas = data
@@ -81,7 +82,7 @@ export const useCalidadStore = defineStore('calidad', {
     },
 
     async cargarControlesCalidad (cosechaId = null) {
-      this.cargandoControlesCalidad = true
+      if (!enSilencio()) this.cargandoControlesCalidad = true
       try {
         const { data } = await api.get('/control-calidad', { params: cosechaId ? { cosecha_id: cosechaId } : {} })
         this.controlesCalidad = data

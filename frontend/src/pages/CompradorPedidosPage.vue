@@ -145,6 +145,7 @@ import { useCompradorStore } from '@/stores/comprador'
 import DialogoPedido from '@/components/DialogoPedido.vue'
 import { formatoNumero, textoPrecio, ENTREGAS, KG_QUINTAL } from '@/utils/cafe'
 import { idioma, localeIdioma, useTextos, fechaIdioma } from '@/utils/idioma'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const comprador = useCompradorStore()
@@ -423,6 +424,9 @@ onMounted(() => {
     $q.notify({ type: 'negative', message: t.value.errorCarga })
   })
 })
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(() => comprador.cargarPedidos())
 
 </script>
 

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
+import { enSilencio } from '@/utils/enVivo'
 
 // Módulo 2 - Monitoreo (RF04-05): clima por parcela y observaciones del cultivo.
 export const useMonitoreoStore = defineStore('monitoreo', {
@@ -14,7 +15,7 @@ export const useMonitoreoStore = defineStore('monitoreo', {
 
   actions: {
     async cargarClima (parcelaId) {
-      this.cargandoClima = true
+      if (!enSilencio()) this.cargandoClima = true
       this.clima = null
       try {
         const { data } = await api.get(`/parcelas/${parcelaId}/clima`)
@@ -28,7 +29,7 @@ export const useMonitoreoStore = defineStore('monitoreo', {
     // Recomendaciones de manejo del cultivo: combina suelo, clima y el
     // ultimo diagnostico de IA de la parcela (ver RecomendacionController).
     async cargarRecomendaciones (parcelaId) {
-      this.cargandoRecomendaciones = true
+      if (!enSilencio()) this.cargandoRecomendaciones = true
       this.recomendaciones = []
       try {
         const { data } = await api.get(`/parcelas/${parcelaId}/recomendaciones`)
@@ -40,7 +41,7 @@ export const useMonitoreoStore = defineStore('monitoreo', {
     },
 
     async cargarObservaciones (parcelaId = null) {
-      this.cargandoObservaciones = true
+      if (!enSilencio()) this.cargandoObservaciones = true
       try {
         const { data } = await api.get('/observaciones', { params: parcelaId ? { parcela_id: parcelaId } : {} })
         this.observaciones = data

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AvisarCambios;
 use App\Http\Middleware\CuentaActiva;
 use App\Http\Middleware\ExigirCambioPassword;
 use App\Http\Middleware\VerificarRol;
@@ -24,6 +25,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->api(prepend: [
             HandleCors::class,
+        ], append: [
+            // Cada cambio guardado avisa a las pantallas abiertas (GET /api/cambios)
+            AvisarCambios::class,
         ]);
 
         $middleware->alias([

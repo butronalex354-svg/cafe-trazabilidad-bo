@@ -246,6 +246,7 @@ import { useCompradorStore } from '@/stores/comprador'
 import DialogoPedido from '@/components/DialogoPedido.vue'
 import { formatoNumero, nivelSca, nombreProceso, nombreCertificacion, PROCESOS, CERTIFICACIONES } from '@/utils/cafe'
 import { idioma, localeIdioma, useTextos } from '@/utils/idioma'
+import { alCambiarDatos, enSilencio } from '@/utils/enVivo'
 
 const emit = defineEmits(['resumen'])
 
@@ -510,8 +511,11 @@ function parametros (numero) {
 let pedidoActual = 0
 async function cargar (numero = 1) {
   const este = ++pedidoActual
-  cargando.value = true
-  error.value = ''
+  const silencioso = enSilencio() && lotes.value.length > 0
+  if (!silencioso) {
+    cargando.value = true
+    error.value = ''
+  }
   try {
     const { data } = await api.get('/catalogo', { params: parametros(numero) })
     if (este !== pedidoActual) return // llegó tarde: ya se pidió otra cosa
@@ -519,7 +523,7 @@ async function cargar (numero = 1) {
     total.value = data.total
     pagina.value = numero
   } catch (err) {
-    if (este !== pedidoActual) return
+    if (este !== pedidoActual || silencioso) return
     error.value = err.response?.status === 429 ? t.value.muchasBusquedas : t.value.errorRed
   } finally {
     if (este === pedidoActual) cargando.value = false
@@ -539,6 +543,10 @@ async function cargarFiltros () {
 }
 
 watch(filtros, () => cargar(1), { deep: true })
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+// (si ya abrió "Ver más" no se le mueve la lista)
+alCambiarDatos(() => { if (pagina.value <= 1) return cargar(1) })
 
 onMounted(async () => {
   cargarFiltros()

@@ -226,6 +226,7 @@ import { useProduccionStore } from '@/stores/produccion'
 import { api } from '@/boot/axios'
 import { aFecha, diasPermitidos, mesActual } from '@/utils/fechas'
 import { aQuintales, formatoNumero, nombreProceso } from '@/utils/cafe'
+import { alCambiarDatos } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const route = useRoute()
@@ -368,6 +369,8 @@ function formatearFecha (fecha) {
   if (!fecha) return ''
   return aFecha(fecha).toLocaleDateString('es-BO')
 }
+
+alCambiarDatos(() => Promise.all([produccion.cargarParcelas(), produccion.cargarCosechas()]))
 
 onMounted(async () => {
   await Promise.all([produccion.cargarParcelas(), produccion.cargarCosechas()])

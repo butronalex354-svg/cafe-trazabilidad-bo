@@ -124,6 +124,7 @@ import { useQuasar } from 'quasar'
 import { api } from '@/boot/axios'
 import { aFecha, hoyISO } from '@/utils/fechas'
 import ListaVerMas from '@/components/ListaVerMas.vue'
+import { alCambiarDatos, enSilencio } from '@/utils/enVivo'
 
 const $q = useQuasar()
 
@@ -202,12 +203,13 @@ const cargando = ref(false)
 const total = computed(() => (datos.value ? Object.values(datos.value.resumen).reduce((a, b) => a + b, 0) : 0))
 
 async function cargar () {
-  cargando.value = true
+  const silencioso = enSilencio()
+  if (!silencioso) cargando.value = true
   try {
     const { data } = await api.get('/administrador/archivo', { params: rango() })
     datos.value = data
   } catch (err) {
-    $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo cargar el archivo.' })
+    if (!silencioso) $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo cargar el archivo.' })
   } finally {
     cargando.value = false
   }
@@ -312,6 +314,9 @@ async function descargarRespaldo () {
 }
 
 onMounted(cargar)
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+alCambiarDatos(cargar)
 </script>
 
 <style scoped>

@@ -3,6 +3,11 @@
 
 import { defineConfig } from '#q-app'
 
+// Cada compilación tiene su propia versión. Va dentro del sistema y en
+// /version.json: si la que está en el servidor es otra, las pantallas
+// abiertas se recargan solas (ver src/utils/enVivo.js).
+const VERSION_APP = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
 export default defineConfig((/* ctx */) => {
   return {
     // https://v2.quasar.dev/quasar-cli-vite/prefetch-feature
@@ -12,7 +17,8 @@ export default defineConfig((/* ctx */) => {
     // --> boot files are part of "main.js"
     // https://v2.quasar.dev/quasar-cli-vite/boot-files
     boot: [
-      'axios'
+      'axios',
+      'enVivo'
     ],
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#css
@@ -46,7 +52,20 @@ export default defineConfig((/* ctx */) => {
       // API_URL (Railway) -> import.meta.env.API_URL dentro del codigo (src/utils/backend.js).
       // Vacio en la compu: se usa el backend local en el puerto 8000.
       defineEnv: {
-        API_URL: process.env.API_URL || ''
+        API_URL: process.env.API_URL || '',
+        VERSION_APP
+      },
+
+      // Escribe /version.json junto al sitio compilado
+      extendViteConf (viteConf) {
+        viteConf.plugins = viteConf.plugins || []
+        viteConf.plugins.push({
+          name: 'version-del-sistema',
+          apply: 'build',
+          generateBundle () {
+            this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: VERSION_APP }) })
+          }
+        })
       },
 
       target: {

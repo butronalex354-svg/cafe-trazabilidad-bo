@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
+import { enSilencio } from '@/utils/enVivo'
 
 // Módulo 6 - Verificación (RF14-17): bandeja de solicitudes del Verificador,
 // revisión de evidencia del lote y cambio de estado.
@@ -16,7 +17,7 @@ export const useVerificacionStore = defineStore('verificacion', {
 
   actions: {
     async cargarSolicitudes (estado = null) {
-      this.cargando = true
+      if (!enSilencio()) this.cargando = true
       try {
         const { data } = await api.get('/verificador/solicitudes', { params: estado ? { estado } : {} })
         this.solicitudes = data

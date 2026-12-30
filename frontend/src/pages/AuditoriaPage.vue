@@ -214,6 +214,7 @@ import { useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
 import { useAdministradorStore } from '@/stores/administrador'
 import { hoyISO } from '@/utils/fechas'
+import { alCambiarDatos, enSilencio } from '@/utils/enVivo'
 
 const $q = useQuasar()
 const router = useRouter()
@@ -283,10 +284,11 @@ function parametros () {
 
 async function cargar () {
   if (errorFiltro.value) return
+  const silencioso = enSilencio()
   try {
     await admin.cargarAuditoria(parametros())
   } catch (err) {
-    $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo cargar la auditoría.' })
+    if (!silencioso) $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo cargar la auditoría.' })
   }
 }
 
@@ -395,6 +397,10 @@ function formatearFechaLarga (fecha) {
 }
 
 onMounted(cargar)
+
+// Se pone al día sola cuando alguien guarda algo (utils/enVivo.js)
+// (si ya abrió "Ver más" no se le mueve la lista)
+alCambiarDatos(() => { if (admin.auditoriaPagina <= 1) return cargar() })
 </script>
 
 <style scoped>

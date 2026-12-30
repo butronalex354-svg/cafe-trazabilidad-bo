@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
+import { enSilencio } from '@/utils/enVivo'
 
 // Módulo 5 - Procesamiento (RF11-12): etapas de post-cosecha de un lote
 // (despulpado, fermentación, lavado, secado, tostado, envasado, embalaje)
@@ -12,7 +13,7 @@ export const useProcesamientoStore = defineStore('procesamiento', {
 
   actions: {
     async cargarEtapas (cosechaId) {
-      this.cargandoEtapas = true
+      if (!enSilencio()) this.cargandoEtapas = true
       try {
         const { data } = await api.get('/etapas-procesamiento', { params: { cosecha_id: cosechaId } })
         this.etapas = data
