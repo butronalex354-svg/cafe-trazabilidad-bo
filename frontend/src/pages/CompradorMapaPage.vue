@@ -1067,6 +1067,10 @@ onBeforeUnmount(() => {
 .en-vivo--oculto {
   display: none;
 }
+/* El aviso del GPS ("Ubicación aproximada…") sale en la misma esquina: sube encima de "En vivo" */
+.mapa-pagina__mapa :deep(.aviso-gps) {
+  bottom: 70px;
+}
 .en-vivo__punto {
   position: relative;
   width: 9px;
@@ -1382,7 +1386,8 @@ html[data-tema="oscuro"] .fila__texto b { color: #f0e2c8; }
   .filtros { top: 22px; left: 412px; right: 16px; }
   /* el tipo de mapa baja, para dejar la fila de filtros libre */
   .mapa-pagina__mapa :deep(.capas) { top: 70px; }
-  .aviso-mapa { top: 76px; }
+  /* debajo del tipo de mapa: en las laptops se le encimaba y no dejaba tocarlo */
+  .aviso-mapa { top: 124px; }
   .hoja {
     top: 80px;
     left: 16px;
@@ -1397,6 +1402,8 @@ html[data-tema="oscuro"] .fila__texto b { color: #f0e2c8; }
 @media (max-width: 1023px) {
   .barra-busqueda { top: 12px; left: 12px; right: 12px; }
   .filtros { top: 70px; left: 12px; right: 12px; }
+  /* el aviso del GPS no llega hasta los botones + y − del zoom */
+  .mapa-pagina__mapa :deep(.aviso-gps) { right: 60px; }
   .mapa-pagina__mapa :deep(.capas) { top: 120px; }
   .aviso-mapa { top: 168px; }
   /* abajo, lo que sube la curva de la barra del celular */

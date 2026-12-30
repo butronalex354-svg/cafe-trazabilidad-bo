@@ -148,8 +148,10 @@ const tx = computed(() => TEXTOS[props.idioma] || TEXTOS.es)
 const emit = defineEmits(['listo', 'resultado', 'marcar-aqui', 'volver'])
 
 // Capas gratis y sin API key (con su atribución, como piden sus reglas de uso).
-// En los Yungas, Esri tiene fotos hasta el nivel 17; desde el 18 muestra un
-// cuadro gris, asi que se agranda la del 17.
+// En los Yungas, Esri tiene fotos hasta el nivel 17 y OpenTopoMap tambien
+// llega hasta el 17. Mas cerca solo se agrandaba la misma foto y se veia
+// borrosa: con esas dos capas el mapa ya no se acerca mas que eso (el
+// estándar si llega al 19).
 const CAPAS = [
   {
     valor: 'estandar',
@@ -163,7 +165,7 @@ const CAPAS = [
     nombre: 'Satélite',
     icono: 'satellite_alt',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    opciones: { maxZoom: 19, maxNativeZoom: 17, attribution: 'Imágenes &copy; Esri, Maxar, Earthstar Geographics' }
+    opciones: { maxZoom: 17, attribution: 'Imágenes &copy; Esri, Maxar, Earthstar Geographics' }
   },
   {
     valor: 'relieve',
@@ -171,8 +173,7 @@ const CAPAS = [
     icono: 'terrain',
     url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
     opciones: {
-      maxZoom: 19,
-      maxNativeZoom: 17,
+      maxZoom: 17,
       subdomains: 'abc',
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)'
     }
@@ -196,6 +197,8 @@ function ponerCapa (valor) {
   capaActual?.remove()
   capaActual = L.tileLayer(elegida.url, elegida.opciones).addTo(mapa)
   capaActual.bringToBack()
+  // Lo más cerca que llega esta capa sin verse borrosa (si estaba más cerca, se aleja sola)
+  mapa.setMaxZoom(elegida.opciones.maxZoom)
 }
 
 // ---------- Buscador de lugares ----------
