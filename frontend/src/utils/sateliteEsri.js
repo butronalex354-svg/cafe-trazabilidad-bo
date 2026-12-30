@@ -1,19 +1,24 @@
-// Foto satelital de Esri que se acerca hasta donde haya foto real.
+// Capas del mapa que se pueden acercar más allá de sus fotos (como Google Maps).
 //
-// Esri tiene fotos hasta el nivel 17 en toda Bolivia, pero en algunas zonas
-// (las ciudades, por ejemplo) llega hasta el 19, casi como Google Maps.
-// Donde no tiene, en vez de dar error manda un cuadro gris de "sin datos",
-// así que antes de pedir una foto más cercana se le pregunta si la tiene
-// (servicio "tilemap", que contesta de a bloques de 16 × 16 fotos).
-//  - nivelEn(lat, lng): hasta qué nivel hay foto real en ese punto.
-//  - crearCapaSatelite(): la capa del mapa. Si en algún pedazo no hay foto
-//    tan cercana, muestra ahí la mejor que haya, agrandada, en vez del gris.
+// Cada servicio tiene fotos hasta cierto nivel. Esri tiene fotos satelitales
+// hasta el nivel 17 en toda Bolivia y en algunas zonas (las ciudades, por
+// ejemplo) hasta el 19. OpenStreetMap llega al 19 y OpenTopoMap al 17.
+// Más cerca de eso, el mapa agranda la mejor foto que haya de ese lugar:
+// se ve más suave, pero se puede seguir acercando.
+//
+// Donde Esri no tiene una foto, en vez de dar error manda un cuadro gris de
+// "sin datos". Por eso, antes de pedir una foto más cercana se le pregunta
+// si la tiene (servicio "tilemap", que contesta de a bloques de 16 × 16).
+//
+// Cada pedazo agrandado se arma con su foto recortada en píxeles enteros,
+// así no aparecen líneas finas entre pedazo y pedazo.
 import L from 'leaflet'
 
 const SERVICIO = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer'
-export const NIVEL_SEGURO = 17
-export const NIVEL_MAXIMO = 19
+const NIVEL_SEGURO = 17
+const NIVEL_MAXIMO_ESRI = 19
 const BLOQUE = 16
+export const ACERCAMIENTO_MAXIMO = 20
 
 const bloques = new Map()
 
@@ -29,7 +34,7 @@ function pedirBloque (z, bx, by) {
   return bloques.get(clave)
 }
 
-// ¿Hay foto real de esta celda (x, y) en el nivel z?
+// ¿Esri tiene foto real de esta celda (x, y) en el nivel z?
 async function hayFoto (z, x, y) {
   if (z <= NIVEL_SEGURO) return true
   const b = await pedirBloque(z, Math.floor(x / BLOQUE), Math.floor(y / BLOQUE))
@@ -40,38 +45,29 @@ async function hayFoto (z, x, y) {
   return b.datos[fila * b.width + col] === 1
 }
 
-// El nivel más cercano con foto real para esta celda (entre z y el seguro)
-async function mejorNivel (z, x, y) {
-  for (let nivel = Math.min(z, NIVEL_MAXIMO); nivel > NIVEL_SEGURO; nivel--) {
+// La foto real más cercana que tiene Esri para esta celda
+async function mejorNivelEsri (z, x, y) {
+  for (let nivel = Math.min(z, NIVEL_MAXIMO_ESRI); nivel > NIVEL_SEGURO; nivel--) {
     const k = 2 ** (z - nivel)
     if (await hayFoto(nivel, Math.floor(x / k), Math.floor(y / k))) return nivel
   }
   return Math.min(z, NIVEL_SEGURO)
 }
 
-function celda (lat, lng, z) {
-  const n = 2 ** z
-  const rad = (lat * Math.PI) / 180
-  return {
-    x: Math.floor(((lng + 180) / 360) * n),
-    y: Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n)
-  }
-}
+const CapaAgrandada = L.TileLayer.extend({
+  // nivelReal(z, x, y) -> Promise<nivel>: el nivel de la foto real que se usa
+  initialize (url, nivelReal, opciones) {
+    this._nivelReal = nivelReal
+    L.TileLayer.prototype.initialize.call(this, url, opciones)
+  },
 
-// Hasta qué nivel se puede acercar en este punto sin que se vea borroso
-export async function nivelEn (lat, lng) {
-  const { x, y } = celda(lat, lng, NIVEL_MAXIMO)
-  return mejorNivel(NIVEL_MAXIMO, x, y)
-}
-
-const CapaSatelite = L.TileLayer.extend({
   createTile (coords, done) {
-    if (coords.z <= NIVEL_SEGURO) return L.TileLayer.prototype.createTile.call(this, coords, done)
-
-    const lado = this.getTileSize()
+    // Hasta donde hay foto segura, la de siempre
+    if (coords.z <= this.options.nivelDirecto) return L.TileLayer.prototype.createTile.call(this, coords, done)
     const caja = document.createElement('div')
     caja.style.overflow = 'hidden'
-    mejorNivel(coords.z, coords.x, coords.y).then((nivel) => {
+    Promise.resolve(this._nivelReal(coords.z, coords.x, coords.y)).then((nivel) => {
+      const lado = this.getTileSize()
       const k = 2 ** (coords.z - nivel)
       const x = Math.floor(coords.x / k)
       const y = Math.floor(coords.y / k)
@@ -88,13 +84,19 @@ const CapaSatelite = L.TileLayer.extend({
       })
       img.onload = () => done(null, caja)
       img.onerror = (e) => done(e, caja)
-      img.src = L.Util.template(this._url, { x, y, z: nivel })
+      img.src = L.Util.template(this._url, { x, y, z: nivel, s: this._getSubdomain({ x, y }) })
       caja.appendChild(img)
     })
     return caja
   }
 })
 
+// Foto satelital de Esri: la foto real más cercana de cada zona, y agrandada más allá
 export function crearCapaSatelite (opciones = {}) {
-  return new CapaSatelite(`${SERVICIO}/tile/{z}/{y}/{x}`, { ...opciones, maxZoom: NIVEL_MAXIMO })
+  return new CapaAgrandada(`${SERVICIO}/tile/{z}/{y}/{x}`, mejorNivelEsri, { ...opciones, maxZoom: ACERCAMIENTO_MAXIMO, nivelDirecto: NIVEL_SEGURO })
+}
+
+// Cualquier otra capa con fotos hasta "maximoReal": más cerca, se agranda la de ese nivel
+export function crearCapaAgrandada (url, maximoReal, opciones = {}) {
+  return new CapaAgrandada(url, (z) => Math.min(z, maximoReal), { ...opciones, maxZoom: ACERCAMIENTO_MAXIMO, nivelDirecto: maximoReal })
 }

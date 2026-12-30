@@ -107,7 +107,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { buscarLugares } from '@/utils/nominatim'
-import { crearCapaSatelite, nivelEn, NIVEL_SEGURO, NIVEL_MAXIMO } from '@/utils/sateliteEsri'
+import { crearCapaSatelite, crearCapaAgrandada, ACERCAMIENTO_MAXIMO } from '@/utils/sateliteEsri'
 
 const props = defineProps({
   height: { type: String, default: '380px' },
@@ -149,33 +149,33 @@ const tx = computed(() => TEXTOS[props.idioma] || TEXTOS.es)
 const emit = defineEmits(['listo', 'resultado', 'marcar-aqui', 'volver'])
 
 // Capas gratis y sin API key (con su atribución, como piden sus reglas de uso).
-// La foto satelital se acerca hasta donde Esri tenga foto real en esa zona:
-// en las ciudades hasta el nivel 19 (casi como Google Maps), en los Yungas
-// hasta el 17 (ver utils/sateliteEsri.js). Mas cerca solo se agrandaria la
-// misma foto y se veria borrosa. OpenTopoMap llega hasta el 17 y el
-// estándar hasta el 19.
+// Las tres se acercan hasta el nivel 20, como Google Maps. Cada una usa su
+// foto real más cercana (satélite: hasta el 19 en las ciudades y el 17 en los
+// Yungas; estándar: 19; relieve: 17) y más cerca la agranda, así que ahí se
+// ve más suave (ver utils/sateliteEsri.js).
 const CAPAS = [
   {
     valor: 'estandar',
     nombre: 'Estándar',
     icono: 'map',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    opciones: { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }
+    crear: (url, opciones) => crearCapaAgrandada(url, 19, opciones),
+    opciones: { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }
   },
   {
     valor: 'satelite',
     nombre: 'Satélite',
     icono: 'satellite_alt',
-    crear: crearCapaSatelite,
-    opciones: { maxZoom: NIVEL_SEGURO, attribution: 'Imágenes &copy; Esri, Maxar, Earthstar Geographics' }
+    crear: (url, opciones) => crearCapaSatelite(opciones),
+    opciones: { attribution: 'Imágenes &copy; Esri, Maxar, Earthstar Geographics' }
   },
   {
     valor: 'relieve',
     nombre: 'Relieve',
     icono: 'terrain',
     url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    crear: (url, opciones) => crearCapaAgrandada(url, 17, opciones),
     opciones: {
-      maxZoom: 17,
       subdomains: 'abc',
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)'
     }
@@ -197,30 +197,8 @@ let observador = null
 function ponerCapa (valor) {
   const elegida = CAPAS.find(c => c.valor === valor) ?? CAPAS[0]
   capaActual?.remove()
-  capaActual = (elegida.crear ? elegida.crear(elegida.opciones) : L.tileLayer(elegida.url, elegida.opciones)).addTo(mapa)
+  capaActual = elegida.crear(elegida.url, elegida.opciones).addTo(mapa)
   capaActual.bringToBack()
-  if (elegida.valor === 'satelite') {
-    // Lo seguro mientras se pregunta cuánto hay en esta zona
-    if (mapa.getZoom() <= NIVEL_SEGURO) mapa.setMaxZoom(NIVEL_SEGURO)
-    ajustarAcercamiento({ alejar: true })
-    return
-  }
-  // Lo más cerca que llega esta capa sin verse borrosa (si estaba más cerca, se aleja sola)
-  mapa.setMaxZoom(elegida.opciones.maxZoom)
-}
-
-// Satélite: hasta dónde se puede acercar aquí sin que se vea borroso.
-// Al elegir la capa, si estaba más cerca, se aleja hasta la foto real. Al
-// moverse por el mapa no se le aleja de golpe: solo no deja acercar más.
-let consultaNivel = 0
-async function ajustarAcercamiento ({ alejar = false } = {}) {
-  if (!mapa || capa.value !== 'satelite') return
-  const esta = ++consultaNivel
-  const { lat, lng } = mapa.getCenter()
-  const nivel = await nivelEn(lat, lng)
-  if (esta !== consultaNivel || !mapa || capa.value !== 'satelite') return
-  const actual = Math.round(mapa.getZoom())
-  mapa.setMaxZoom(alejar ? nivel : Math.max(nivel, Math.min(actual, NIVEL_MAXIMO)))
 }
 
 // ---------- Buscador de lugares ----------
@@ -342,13 +320,12 @@ onMounted(() => {
   mapa = L.map(contenedor.value, {
     center: props.centro,
     zoom: props.zoom,
-    maxZoom: 19,
+    maxZoom: ACERCAMIENTO_MAXIMO,
     scrollWheelZoom: props.ruedaZoom,
     worldCopyJump: true
   })
   mapa.attributionControl.setPrefix(false)
   ponerCapa(capa.value)
-  mapa.on('moveend', () => ajustarAcercamiento())
 
   // Si cambia el tamaño (menú que se achica, celular girado, panel que se abre), se recalcula el mapa
   observador = new ResizeObserver(() => mapa?.invalidateSize())
