@@ -15,12 +15,17 @@ use OpenApi\Attributes as OA;
 /**
  * Catalogo publico (sin cuenta) del cafe ya verificado: lo que ve un
  * comprador nuevo en el inicio, sin tener ningun codigo ni QR. Solo datos
- * publicos: origen, altura, proceso, calidad y certificaciones. Nada del
- * CI, la direccion ni el telefono del productor, ni las coordenadas.
+ * publicos: origen, altura, proceso, calidad y certificaciones, y un punto
+ * APROXIMADO de la parcela para el mapa (a menos de 1 km; el borde exacto
+ * solo sale en la pagina publica de cada lote, la del QR). Nada del CI, la
+ * direccion ni el telefono del productor.
  */
 class CatalogoCafeController extends Controller
 {
     private const POR_PAGINA = 24;
+
+    /** El mapa del comprador pide todos los lotes de una vez (sin paginas), hasta este tope */
+    private const MAXIMO_MAPA = 300;
 
     #[OA\Get(
         path: '/catalogo',
@@ -37,6 +42,7 @@ class CatalogoCafeController extends Controller
             new OA\Parameter(name: 'disponibles', in: 'query', required: false, schema: new OA\Schema(type: 'boolean'), description: 'Solo los que todavía no se vendieron'),
             new OA\Parameter(name: 'orden', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['recientes', 'puntaje', 'altitud'])),
             new OA\Parameter(name: 'pagina', in: 'query', required: false, schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'mapa', in: 'query', required: false, schema: new OA\Schema(type: 'boolean'), description: 'Todos los lotes de una vez, sin páginas (para el mapa)'),
         ],
         responses: [
             new OA\Response(response: 200, description: '{ total, pagina, por_pagina, items: [...] }'),
@@ -56,6 +62,7 @@ class CatalogoCafeController extends Controller
             'disponibles' => 'nullable|boolean',
             'orden' => 'nullable|in:recientes,puntaje,altitud',
             'pagina' => 'nullable|integer|min:1|max:1000',
+            'mapa' => 'nullable|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -110,24 +117,28 @@ class CatalogoCafeController extends Controller
         };
         $consulta->orderByDesc('cosecha.id');
 
-        $pagina = (int) $request->input('pagina', 1);
+        // Para el mapa van todos juntos; para la lista, de a una pagina
+        $paraMapa = $request->boolean('mapa');
+        $pagina = $paraMapa ? 1 : (int) $request->input('pagina', 1);
+        $porPagina = $paraMapa ? self::MAXIMO_MAPA : self::POR_PAGINA;
         $lotes = $consulta
             ->with([
-                'parcela:id,productor_id,altitud_msnm,comunidad,municipio,provincia,departamento,deforestacion',
+                // ubicacion: el punto de la parcela, para los pines del mapa
+                'parcela:id,productor_id,ubicacion,altitud_msnm,comunidad,municipio,provincia,departamento,deforestacion',
                 'parcela.productor:id,nombre_completo',
                 'parcela.productor.certificaciones',
                 'inventario:id,cosecha_id,cantidad_disponible,estado',
                 'controlesCalidad:id,cosecha_id,puntaje_taza,notas_cata,criba',
                 'verificacion:id,cosecha_id,estado,fecha_resolucion',
             ])
-            ->skip(($pagina - 1) * self::POR_PAGINA)
-            ->take(self::POR_PAGINA)
+            ->skip(($pagina - 1) * $porPagina)
+            ->take($porPagina)
             ->get();
 
         return response()->json([
             'total' => $total,
             'pagina' => $pagina,
-            'por_pagina' => self::POR_PAGINA,
+            'por_pagina' => $porPagina,
             'items' => $lotes->map(fn (Cosecha $c) => self::tarjeta($c))->values(),
         ]);
     }
@@ -173,6 +184,25 @@ class CatalogoCafeController extends Controller
         return Cosecha::query()->whereHas('verificacion', fn ($q) => $q->where('estado', 'verificado'));
     }
 
+    /**
+     * El punto de la parcela redondeado a 2 decimales (unos 1,1 km): alcanza
+     * para ubicar la zona en el mapa sin dar en bloque el lugar exacto de
+     * cada finca. Null si la parcela no tiene un punto valido.
+     */
+    private static function puntoAproximado(?string $ubicacion): ?string
+    {
+        $partes = array_map('trim', explode(',', (string) $ubicacion));
+        if (count($partes) !== 2 || ! is_numeric($partes[0]) || ! is_numeric($partes[1])) {
+            return null;
+        }
+        [$lat, $lng] = [(float) $partes[0], (float) $partes[1]];
+        if (abs($lat) > 90 || abs($lng) > 180) {
+            return null;
+        }
+
+        return round($lat, 2) . ', ' . round($lng, 2);
+    }
+
     /** Lo que se muestra de cada lote (sin datos privados del productor) */
     public static function tarjeta(Cosecha $c): array
     {
@@ -203,9 +233,8 @@ class CatalogoCafeController extends Controller
                 'provincia' => $parcela?->provincia,
                 'departamento' => $parcela?->departamento,
                 'altitud_msnm' => $parcela?->altitud_msnm,
-                // "lat,lng" del punto de la parcela, para el mapa del comprador
-                // (es el mismo que ya muestra la pagina publica del QR)
-                'ubicacion' => $parcela?->ubicacion,
+                // "lat, lng" aproximado de la parcela, para el pin del mapa
+                'ubicacion' => self::puntoAproximado($parcela?->ubicacion),
             ],
             'deforestacion' => $parcela?->deforestacion,
             'productor' => $parcela?->productor?->nombre_completo,

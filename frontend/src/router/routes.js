@@ -60,6 +60,7 @@ const routes = [
     meta: { requiresAuth: true, rol: 'comprador' },
     children: [
       { path: '', component: () => import('@/pages/CompradorCatalogoPage.vue') },
+      { path: 'mapa', component: () => import('@/pages/CompradorMapaPage.vue') },
       { path: 'pedidos', component: () => import('@/pages/CompradorPedidosPage.vue') },
       { path: 'compras', component: () => import('@/pages/CompradorComprasPage.vue') }
     ]

@@ -1,7 +1,8 @@
 <template>
   <!-- Vitrina del café verificado (panel del comprador), como en AutoMaster:
-       buscar arriba, los filtros guardados en un botón y el café en tarjetas
-       o en el mapa de las parcelas. Solo datos públicos (GET /catalogo). -->
+       buscar arriba, los filtros guardados en un botón y el café en tarjetas.
+       "Mapa" abre el mapa del café (/comprador/mapa) con los mismos filtros.
+       Solo datos públicos (GET /catalogo). -->
   <div class="catalogo">
     <!-- Buscar, filtrar y ver en lista o en mapa -->
     <div class="catalogo__barra">
@@ -28,18 +29,14 @@
       >
         <q-badge v-if="cuantosFiltros" color="brown-8" floating rounded>{{ cuantosFiltros }}</q-badge>
       </q-btn>
-      <q-btn-toggle
-        v-model="vista"
+      <q-btn
+        outline
         no-caps
-        unelevated
-        text-color="brown-8"
-        toggle-color="brown-8"
-        toggle-text-color="white"
-        class="catalogo__vista"
-        :options="[
-          { label: t.lista, value: 'lista', icon: 'grid_view' },
-          { label: t.mapa, value: 'mapa', icon: 'map' }
-        ]"
+        color="brown-8"
+        icon="map"
+        :label="t.mapa"
+        class="catalogo__boton"
+        :to="{ path: '/comprador/mapa', query: filtrosMapa }"
       />
     </div>
 
@@ -114,14 +111,6 @@
         <div class="text-subtitle1 text-brown-9 q-mt-sm">{{ t.vacioTitulo }}</div>
         <div class="text-body2 text-grey-7">{{ t.vacioTexto }}</div>
       </template>
-    </div>
-
-    <!-- Mapa: dónde están las parcelas de cada café -->
-    <div v-else-if="vista === 'mapa'" class="catalogo__mapa caja-tema">
-      <MapaCafe height="480px" :zoom="8" :idioma="idioma" @listo="alListoMapa" />
-      <div class="text-caption text-grey-7 q-px-md q-py-sm">
-        <q-icon name="info" size="14px" /> {{ t.mapaAyuda(conUbicacion.length) }}
-      </div>
     </div>
 
     <!-- Tarjetas -->
@@ -254,10 +243,7 @@ import { useQuasar } from 'quasar'
 import { api } from '@/boot/axios'
 import { useAuthStore } from '@/stores/auth'
 import { useCompradorStore } from '@/stores/comprador'
-import L from 'leaflet'
 import DialogoPedido from '@/components/DialogoPedido.vue'
-import MapaCafe from '@/components/mapa/MapaCafe.vue'
-import { iconoPin, escapar } from '@/utils/capasMapa'
 import { formatoNumero, nivelSca, nombreProceso, nombreCertificacion, PROCESOS, CERTIFICACIONES } from '@/utils/cafe'
 import { idioma, localeIdioma, useTextos } from '@/utils/idioma'
 
@@ -274,9 +260,7 @@ const t = useTextos({
     buscar: 'Buscar: Caranavi, Geisha, productor, código…',
     buscarAria: 'Buscar café',
     filtrar: 'Filtrar',
-    lista: 'Lista',
     mapa: 'Mapa',
-    mapaAyuda: n => n === 1 ? 'En el mapa está la parcela de 1 café. Toca el pin para ver su calidad.' : `En el mapa están las parcelas de ${n} cafés. Toca un pin para ver su calidad.`,
     verMasLote: 'Ver más',
     departamento: 'Departamento',
     proceso: 'Proceso',
@@ -333,9 +317,7 @@ const t = useTextos({
     buscar: 'Search: Caranavi, Geisha, producer, code…',
     buscarAria: 'Search coffee',
     filtrar: 'Filter',
-    lista: 'List',
     mapa: 'Map',
-    mapaAyuda: n => n === 1 ? 'The map shows the farm of 1 coffee. Tap the pin to see its quality.' : `The map shows the farms of ${n} coffees. Tap a pin to see its quality.`,
     verMasLote: 'See more',
     departamento: 'Region',
     proceso: 'Process',
@@ -447,8 +429,7 @@ function lugar (l) {
   return [o.municipio || o.comunidad, o.provincia, o.departamento].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ')
 }
 
-// Lista o mapa, y los filtros escondidos hasta tocar "Filtrar"
-const vista = ref('lista')
+// Los filtros escondidos hasta tocar "Filtrar"
 const verFiltros = ref(false)
 const cuantosFiltros = computed(() =>
   ['departamento', 'proceso', 'puntaje_min', 'altitud_min', 'certificacion'].filter(k => !vacio(filtros[k])).length + (filtros.disponibles ? 1 : 0)
@@ -460,44 +441,11 @@ function notas (l) {
   return partes.length && partes.every(p => p.length <= 28) ? partes.slice(0, 5) : []
 }
 
-// ---------- Mapa de las parcelas ----------
-function coordenadas (l) {
-  const partes = String(l.origen?.ubicacion || '').split(',').map(p => parseFloat(p.trim()))
-  return partes.length === 2 && partes.every(Number.isFinite) ? partes : null
-}
-const conUbicacion = computed(() => lotes.value.filter(l => coordenadas(l)))
-
-let mapa = null
-let pines = null
-function alListoMapa (m) {
-  mapa = m
-  dibujarPines()
-}
-function dibujarPines () {
-  if (!mapa) return
-  pines?.remove()
-  pines = L.featureGroup()
-  for (const l of conUbicacion.value) {
-    const nivel = l.puntaje_taza !== null ? nivelSca(l.puntaje_taza, idioma.value) : null
-    const calidad = nivel ? `<div class="popup-cafe__calidad"><b>${escapar(num(l.puntaje_taza, 2))}</b> ${escapar(t.value.puntos)} · ${escapar(nivel.nombre)}</div>` : ''
-    const html = `<div class="popup-cafe">
-      <div class="popup-cafe__nombre">${escapar(l.variedad || t.value.cafe)}</div>
-      <div>${escapar(lugar(l) || 'Bolivia')}</div>
-      ${calidad}
-      <a class="popup-cafe__enlace" href="#/trazabilidad/${encodeURIComponent(l.codigo)}">${escapar(t.value.verMasLote)} →</a>
-    </div>`
-    L.marker(coordenadas(l), { icon: iconoPin, title: l.variedad || l.codigo }).bindPopup(html).addTo(pines)
-  }
-  pines.addTo(mapa)
-  if (pines.getLayers().length) mapa.fitBounds(pines.getBounds().pad(0.3), { maxZoom: 12 })
-}
-watch([lotes, idioma], dibujarPines)
-watch(vista, v => {
-  // el mapa se desarma al volver a la lista; se dibuja de nuevo al abrirlo
-  if (v !== 'mapa') {
-    mapa = null
-    pines = null
-  }
+// "Mapa" abre el mapa del café con los mismos filtros puestos
+const filtrosMapa = computed(() => {
+  const q = filtrosDelAviso()
+  if (filtros.disponibles) q.disponibles = 1
+  return q
 })
 
 // Ya tiene un pedido de compra en curso de este lote (la muestra se pide aparte)
@@ -657,15 +605,6 @@ onMounted(async () => {
   border-radius: 12px;
   padding: 0 18px;
 }
-.catalogo__vista {
-  height: 56px;
-  border-radius: 12px;
-  border: 1px solid rgba(93, 64, 55, 0.45);
-  overflow: hidden;
-}
-.catalogo__vista :deep(.q-btn) {
-  padding: 0 16px;
-}
 
 .catalogo__filtros {
   display: flex;
@@ -682,12 +621,6 @@ onMounted(async () => {
 }
 .filtro-toggle {
   flex: 0 0 auto;
-}
-
-/* ---------- Mapa ---------- */
-.catalogo__mapa {
-  border-radius: 16px;
-  overflow: hidden;
 }
 
 /* ---------- Tarjetas ---------- */
@@ -875,11 +808,8 @@ onMounted(async () => {
   border: 1px solid rgba(212, 166, 47, 0.4);
   color: #6d4c1f;
 }
-:global(html[data-tema="oscuro"]) .nota {
+html[data-tema="oscuro"] .nota {
   color: #f3dfa0;
-}
-:global(html[data-tema="oscuro"]) .catalogo__vista {
-  border-color: rgba(212, 166, 47, 0.4);
 }
 .tarjeta__frase {
   font-style: italic;
@@ -901,8 +831,7 @@ onMounted(async () => {
 }
 
 @media (max-width: 599px) {
-  .catalogo__boton,
-  .catalogo__vista {
+  .catalogo__boton {
     flex: 1 1 0;
   }
 }
@@ -910,30 +839,5 @@ onMounted(async () => {
 @media (prefers-reduced-motion: reduce) {
   .tarjeta { animation: none; transition: none; }
   .tarjeta:hover { transform: none; }
-}
-</style>
-
-<!-- El globo del pin lo crea Leaflet fuera del componente: sin "scoped" -->
-<style>
-.popup-cafe {
-  font-family: 'Poppins', sans-serif;
-  font-size: .85rem;
-  line-height: 1.45;
-  min-width: 170px;
-}
-.popup-cafe__nombre {
-  font-weight: 700;
-  font-size: 1rem;
-  color: #4e342e;
-}
-.popup-cafe__calidad {
-  margin-top: 4px;
-  color: #2e7d32;
-}
-.popup-cafe__enlace {
-  display: inline-block;
-  margin-top: 6px;
-  font-weight: 600;
-  color: #6d4c41;
 }
 </style>

@@ -332,6 +332,7 @@ const TEXTOS_PANEL = {
     comprador: 'Comprador',
     menuComprador: [
       { label: 'Café disponible', detalle: 'Lotes verificados', corto: 'Café' },
+      { label: 'Mapa del café', detalle: 'Las parcelas, en vivo', corto: 'Mapa' },
       { label: 'Mis pedidos', detalle: 'Lo que pediste', corto: 'Pedidos' },
       { label: 'Mis compras', detalle: 'Envío y documentos', corto: 'Compras' }
     ]
@@ -355,6 +356,7 @@ const TEXTOS_PANEL = {
     comprador: 'Buyer',
     menuComprador: [
       { label: 'Available coffee', detalle: 'Verified lots', corto: 'Coffee' },
+      { label: 'Coffee map', detalle: 'The farms, live', corto: 'Map' },
       { label: 'My requests', detalle: 'What you asked for', corto: 'Requests' },
       { label: 'My purchases', detalle: 'Shipment and documents', corto: 'Purchases' }
     ]
@@ -399,9 +401,10 @@ const itemsMenu = computed(() => {
     ]
   }
   if (auth.rol === 'comprador') {
-    const [cafe, pedidos, compras] = tl.value.menuComprador
+    const [cafe, mapa, pedidos, compras] = tl.value.menuComprador
     return [
       { ...cafe, icono: 'local_cafe', ruta: '/comprador', grupo: 1 },
+      { ...mapa, icono: 'map', ruta: '/comprador/mapa', grupo: 1 },
       { ...pedidos, icono: 'shopping_bag', ruta: '/comprador/pedidos', grupo: 1, badge: comprador.pedidosAbiertos || null },
       { ...compras, icono: 'local_shipping', ruta: '/comprador/compras', grupo: 1 }
     ]
@@ -441,7 +444,7 @@ const atajosBarra = computed(() => ({
   productor: ['/productor', '/productor/parcelas', '/productor/produccion', '/productor/calidad'],
   verificador: ['/verificador', '/verificador/pendientes', '/verificador/observados', '/verificador/verificados'],
   administrador: ['/administrador', '/administrador/pedidos', '/administrador/reclamos', '/administrador/exportacion'],
-  comprador: ['/comprador', '/comprador/pedidos', '/comprador/compras']
+  comprador: ['/comprador', '/comprador/mapa', '/comprador/pedidos', '/comprador/compras']
 }[auth.rol] || itemsMenu.value.slice(0, 4).map(i => i.ruta)))
 
 // --- Campana de notificaciones (datos reales del backend) ---
@@ -764,6 +767,7 @@ const ayudaPorRol = {
   ],
   comprador: [
     { icono: 'local_cafe', titulo: 'Buscar café', texto: 'En "Café disponible" filtra por departamento, proceso, altura o puntaje. "Ver su historia" te muestra la parcela, cada etapa y la calidad.' },
+    { icono: 'map', titulo: 'Mapa del café', texto: 'En "Mapa del café" ves dónde está cada parcela. Toca un pin para ver su calidad y su recorrido. Se actualiza solo: el café nuevo aparece sin recargar y, si compraste, ves tu camión o tu barco moverse.' },
     { icono: 'notifications_active', titulo: 'Avisos de café nuevo', texto: 'Con los filtros puestos, aprieta "Avísame cuando haya café así": cuando se verifique un lote así, te llega a la campana y al correo.' },
     { icono: 'science', titulo: 'Muestra u oferta', texto: 'En "Me interesa" pide una muestra o el lote. La cooperativa te manda su oferta con precio y entrega; la aceptas en "Mis pedidos".' },
     { icono: 'local_shipping', titulo: 'Seguir tu compra', texto: 'En "Mis compras" ves dónde está, cuándo llega, bajas sus documentos y la ubicación de la parcela (EUDR), y nos dices cómo te llegó.' },
@@ -771,6 +775,7 @@ const ayudaPorRol = {
   ],
   compradorEn: [
     { icono: 'local_cafe', titulo: 'Find coffee', texto: 'In "Available coffee" filter by region, process, altitude or score. "See its story" shows the plot, every step and the quality.' },
+    { icono: 'map', titulo: 'Coffee map', texto: 'In "Coffee map" you see where each farm is. Tap a pin to see its quality and its journey. It updates by itself: new coffee shows up without reloading and, if you bought, you see your truck or ship move.' },
     { icono: 'notifications_active', titulo: 'New coffee alerts', texto: 'With filters set, press "Alert me when there is coffee like this": when a lot like that is verified, you get it in the bell and by email.' },
     { icono: 'science', titulo: 'Sample or offer', texto: 'In "I\'m interested" ask for a sample or the lot. The cooperative sends its offer with price and delivery terms; you accept it in "My requests".' },
     { icono: 'local_shipping', titulo: 'Track your purchase', texto: 'In "My purchases" see where it is, when it arrives, download its documents and the plot location (EUDR), and tell us how it arrived.' },

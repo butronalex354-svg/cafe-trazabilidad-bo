@@ -86,7 +86,7 @@ class CompradorTest extends TestCase
 
     public function test_el_catalogo_es_publico_y_solo_muestra_cafe_verificado_sin_datos_privados(): void
     {
-        $bueno = $this->lote([], ['tipo_proceso' => 'lavado']);
+        $bueno = $this->lote(['ubicacion' => '-16.40321, -67.52478'], ['tipo_proceso' => 'lavado']);
         ControlCalidad::create(['cosecha_id' => $bueno->id, 'fecha' => now()->toDateString(), 'humedad' => 11, 'puntaje_taza' => 86.5, 'notas_cata' => 'Jazmín y durazno']);
         Certificacion::create(['productor_id' => $bueno->parcela->productor_id, 'tipo' => 'organico', 'entidad' => 'BOLICERT', 'vence_el' => now()->addYear()->toDateString()]);
         Certificacion::create(['productor_id' => $bueno->parcela->productor_id, 'tipo' => 'comercio_justo', 'entidad' => 'FLOCERT', 'vence_el' => now()->subDay()->toDateString()]);
@@ -102,9 +102,11 @@ class CompradorTest extends TestCase
         $this->assertTrue($tarjeta['disponible']);
         // Solo la certificacion vigente
         $this->assertSame(['organico'], collect($tarjeta['certificaciones'])->pluck('tipo')->all());
-        // Nada privado del productor ni coordenadas
+        // Para el pin del mapa: solo el punto aproximado (a 2 decimales), nunca el exacto
+        $this->assertSame('-16.4, -67.52', $tarjeta['origen']['ubicacion']);
+        // Nada privado del productor ni las coordenadas exactas
         $texto = json_encode($r->json());
-        foreach (['7654321', 'Calle Secreta', '22223333', '-16.40', 'Santa Rosa'] as $privado) {
+        foreach (['7654321', 'Calle Secreta', '22223333', '-16.403', '-67.524', 'Santa Rosa'] as $privado) {
             $this->assertStringNotContainsString($privado, $texto);
         }
 
@@ -119,6 +121,9 @@ class CompradorTest extends TestCase
         $this->getJson('/api/catalogo?buscar=cochabamba')->assertJsonPath('total', 1);
         $this->getJson('/api/catalogo?buscar=Juana')->assertJsonPath('total', 2);
         $this->getJson('/api/catalogo?proceso=tostado')->assertStatus(422);
+
+        // El mapa pide todos los lotes de una vez, sin paginas
+        $this->getJson('/api/catalogo?mapa=1')->assertStatus(200)->assertJsonPath('total', 2)->assertJsonCount(2, 'items');
 
         $f = $this->getJson('/api/catalogo/filtros')->assertStatus(200);
         $this->assertEqualsCanonicalizing(['Cochabamba', 'La Paz'], $f->json('departamentos'));
