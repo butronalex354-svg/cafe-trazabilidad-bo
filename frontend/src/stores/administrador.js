@@ -158,7 +158,8 @@ export const useAdministradorStore = defineStore('administrador', {
     async crearEnlaceChofer (cosechaId) {
       const { data } = await api.post(`/administrador/lotes/${cosechaId}/enlace-chofer`)
       const lote = this.lotesExportados.find(c => c.id === cosechaId)
-      if (lote?.exportacion) lote.exportacion.enlace_chofer_activo = true
+      // Enlace nuevo: el chofer que lo abra tiene que aceptar otra vez
+      if (lote?.exportacion) Object.assign(lote.exportacion, { enlace_chofer_activo: true, chofer_acepto_el: null })
       return data.token
     },
 

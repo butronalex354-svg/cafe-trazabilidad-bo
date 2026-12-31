@@ -154,6 +154,14 @@
               </div>
             </div>
 
+            <!-- Chofer, entrega y documentos -->
+            <AccionesEnvio
+              :lote="c" :estado="ultimoEstado(c)" :seguimiento="seguimientos[c.id]" :ocupado="ocupadoEnlace === c.id"
+              class="q-mb-md"
+              @crear-enlace="crearEnlace(c)" @subir-fotos="abrirDialogoFotos(c)" @subir-documento="abrirDialogoDocumento(c)"
+              @abrir="cual => abrirVentana(cual, c)"
+            />
+
             <!-- Ruta en el mapa y hora estimada de llegada -->
             <MapaRutaEnvio
               :parcela="c.parcela"
@@ -196,82 +204,6 @@
               :disable="ultimoEstado(c) === 'entregado'"
               @click="abrirDialogoEnvio(c)"
             />
-
-            <!-- GPS del chofer en vivo -->
-            <div v-if="c.exportacion && ultimoEstado(c) !== 'entregado'" class="seccion q-mt-lg">
-              <div class="seccion__titulo"><q-icon name="my_location" color="green-8" size="20px" /> Ubicación en vivo del chofer</div>
-              <template v-if="c.exportacion.enlace_chofer_activo">
-                <div class="entrega__estado q-mb-xs">
-                  <q-icon :name="c.exportacion.chofer_acepto_el ? 'how_to_reg' : 'hourglass_empty'" :color="c.exportacion.chofer_acepto_el ? 'green-8' : 'amber-9'" size="18px" />
-                  <span class="text-body2 text-grey-8">
-                    {{ c.exportacion.chofer_acepto_el ? `El chofer aceptó compartir su ubicación (${fechaHoraBolivia(c.exportacion.chofer_acepto_el)}).` : 'El chofer todavía no abrió el enlace o no aceptó compartir su ubicación.' }}
-                  </span>
-                </div>
-                <div class="text-caption text-grey-8 q-mb-sm">
-                  El lugar exacto solo lo ven tú y el comprador del lote; el QR dice nada más «cerca de Oruro», por ejemplo.
-                  Si se queda sin señal, el celular guarda los puntos y los manda al volver. En la campana te avisamos si lleva 2 horas sin señal,
-                  si está parado hace 3 horas, si se sale de la ruta y cuando llega.
-                </div>
-                <div class="row q-gutter-sm">
-                  <q-btn outline no-caps color="brown-8" icon="content_copy" label="Copiar enlace" :loading="ocupadoEnlace === c.id" @click="copiarEnlace(c)" />
-                  <q-btn outline no-caps color="green-8" icon="chat" label="Enviar por WhatsApp" :loading="ocupadoEnlace === c.id" @click="enviarWhatsapp(c)" />
-                  <q-btn flat no-caps color="negative" icon="link_off" label="Desactivar" @click="desactivarEnlace(c)" />
-                </div>
-              </template>
-              <template v-else>
-                <div class="text-caption text-grey-8 q-mb-sm">
-                  Crea un enlace y mándaselo al chofer por WhatsApp. Lo abre en su celular (no necesita cuenta), lee qué se comparte y,
-                  si está de acuerdo, toca «Acepto y empiezo».
-                </div>
-                <q-btn unelevated no-caps color="green-8" icon="add_link" label="Crear enlace para el chofer" :loading="ocupadoEnlace === c.id" @click="crearEnlace(c)" />
-              </template>
-            </div>
-
-            <!-- La entrega: la confirma el comprador desde su cuenta, y las fotos quedan de prueba -->
-            <div v-if="c.exportacion" class="seccion q-mt-lg">
-              <div class="seccion__titulo"><q-icon name="where_to_vote" color="green-8" size="20px" /> Entrega</div>
-              <div class="entrega__estado q-mb-sm">
-                <q-icon :name="entregaDe(c).icono" :color="entregaDe(c).color" size="18px" />
-                <span class="text-body2 text-grey-8">{{ entregaDe(c).texto }}</span>
-              </div>
-              <FotosEntrega
-                v-if="c.fotos_entrega?.length"
-                :fotos="c.fotos_entrega" ruta="/administrador/fotos-entrega" yo="cooperativa" :borrables="['cooperativa', 'chofer']"
-                class="q-mb-sm"
-                @borrada="id => (c.fotos_entrega = c.fotos_entrega.filter(f => f.id !== id))"
-              />
-              <q-btn v-if="misFotos(c) < MAX_FOTOS" outline no-caps color="brown-8" icon="add_a_photo" label="Subir foto de la entrega" @click="abrirDialogoFotos(c)" />
-            </div>
-
-            <!-- Documentos para que el lote salga de Bolivia -->
-            <div class="seccion q-mt-lg">
-              <div class="seccion__titulo"><q-icon name="description" color="brown-7" size="20px" /> Documentos de exportación</div>
-              <div class="text-caption text-grey-8 q-mb-sm">
-                Certificado fitosanitario (SENASAG), certificado de origen (SENAVEX), declaración de exportación (Aduana Nacional) u otro.
-                Los que marques como públicos los puede descargar el comprador desde el QR.
-              </div>
-              <q-list v-if="c.documentos?.length" dense bordered separator class="rounded-borders q-mb-sm bg-white">
-                <q-item v-for="d in c.documentos" :key="d.id">
-                  <q-item-section avatar>
-                    <q-icon :name="/\.pdf$/i.test(d.nombre_archivo || '') ? 'picture_as_pdf' : 'image'" color="brown-7" />
-                  </q-item-section>
-                  <q-item-section>
-                    <q-item-label>{{ nombreDocumento(d) }}</q-item-label>
-                    <q-item-label caption>
-                      {{ [d.entidad, d.numero ? 'N° ' + d.numero : '', d.fecha_emision ? formatearFecha(d.fecha_emision) : ''].filter(Boolean).join(' · ') }}
-                    </q-item-label>
-                  </q-item-section>
-                  <q-item-section side>
-                    <div class="row items-center no-wrap q-gutter-xs">
-                      <q-badge v-if="d.publico" color="green-1" text-color="green-9" label="Lo ve el comprador" />
-                      <q-btn flat round dense icon="download" color="brown-8" @click="descargar(d)"><q-tooltip>Descargar</q-tooltip></q-btn>
-                      <q-btn flat round dense icon="delete" color="negative" @click="eliminarDocumento(c, d)"><q-tooltip>Eliminar</q-tooltip></q-btn>
-                    </div>
-                  </q-item-section>
-                </q-item>
-              </q-list>
-              <q-btn outline no-caps color="brown-8" icon="upload_file" label="Subir documento" @click="abrirDialogoDocumento(c)" />
-            </div>
           </q-card-section>
         </q-card>
       </q-expansion-item>
@@ -527,6 +459,89 @@
       </q-card>
     </q-dialog>
 
+    <!-- El detalle de una tarjeta: chofer, entrega o documentos -->
+    <q-dialog v-model="ventana.abierta">
+      <q-card v-if="loteVentana" class="caja-tema" style="width: 100%; max-width: 560px">
+        <q-card-section class="row items-start no-wrap q-pb-sm">
+          <div class="col">
+            <div class="text-h6 text-brown-9">{{ TITULOS_VENTANA[ventana.cual] }}</div>
+            <div class="text-caption text-grey-7">Lote {{ loteVentana.codigo_trazabilidad }}</div>
+          </div>
+          <q-btn v-close-popup flat round dense icon="close" color="brown-8" aria-label="Cerrar" />
+        </q-card-section>
+
+        <q-card-section v-if="ventana.cual === 'chofer'" class="q-pt-none">
+          <template v-if="loteVentana.exportacion.enlace_chofer_activo">
+            <div class="entrega__estado q-mb-sm">
+              <q-icon :name="loteVentana.exportacion.chofer_acepto_el ? 'how_to_reg' : 'hourglass_empty'" :color="loteVentana.exportacion.chofer_acepto_el ? 'green-8' : 'amber-9'" size="18px" />
+              <span class="text-body2 text-grey-8">
+                {{ loteVentana.exportacion.chofer_acepto_el ? `El chofer aceptó compartir su ubicación (${fechaHoraBolivia(loteVentana.exportacion.chofer_acepto_el)}).` : 'El chofer todavía no abrió el enlace o no aceptó compartir su ubicación.' }}
+              </span>
+            </div>
+            <div class="ventana__botones">
+              <q-btn unelevated no-caps color="green-8" icon="chat" label="Enviar por WhatsApp" :loading="ocupadoEnlace === loteVentana.id" @click="enviarWhatsapp(loteVentana)" />
+              <q-btn outline no-caps color="brown-8" icon="content_copy" label="Copiar enlace" :loading="ocupadoEnlace === loteVentana.id" @click="copiarEnlace(loteVentana)" />
+              <q-btn flat no-caps color="negative" icon="link_off" label="Desactivar" @click="desactivarEnlace(loteVentana)" />
+            </div>
+            <div class="text-caption text-grey-8 q-mt-md">
+              El lugar exacto solo lo ven tú y el comprador del lote; el QR dice nada más «cerca de Oruro», por ejemplo.
+              Si se queda sin señal, el celular guarda los puntos y los manda al volver. En la campana te avisamos si lleva 2 horas sin señal,
+              si está parado hace 3 horas, si se sale de la ruta y cuando llega.
+            </div>
+          </template>
+          <template v-else>
+            <div class="text-body2 text-grey-8 q-mb-md">El enlace está desactivado: el chofer ya no comparte su ubicación.</div>
+            <q-btn unelevated no-caps color="green-8" icon="add_link" label="Crear enlace nuevo" :loading="ocupadoEnlace === loteVentana.id" @click="crearEnlace(loteVentana)" />
+          </template>
+        </q-card-section>
+
+        <q-card-section v-else-if="ventana.cual === 'entrega'" class="q-pt-none">
+          <div class="entrega__estado q-mb-md">
+            <q-icon :name="entregaDe(loteVentana).icono" :color="entregaDe(loteVentana).color" size="18px" />
+            <span class="text-body2 text-grey-8">{{ entregaDe(loteVentana).texto }}</span>
+          </div>
+          <FotosEntrega
+            v-if="loteVentana.fotos_entrega?.length"
+            :fotos="loteVentana.fotos_entrega" ruta="/administrador/fotos-entrega" yo="cooperativa" :borrables="['cooperativa', 'chofer']"
+            class="q-mb-md"
+            @borrada="id => (loteVentana.fotos_entrega = loteVentana.fotos_entrega.filter(f => f.id !== id))"
+          />
+          <q-btn v-if="misFotos(loteVentana) < MAX_FOTOS" unelevated no-caps color="brown-8" icon="add_a_photo" label="Subir foto de la entrega" @click="abrirDialogoFotos(loteVentana)" />
+        </q-card-section>
+
+        <q-card-section v-else class="q-pt-none">
+          <q-list bordered separator class="rounded-borders lista-documentos">
+            <q-item v-for="d in loteVentana.documentos || []" :key="d.id">
+              <q-item-section avatar>
+                <q-icon :name="/\.pdf$/i.test(d.nombre_archivo || '') ? 'picture_as_pdf' : 'image'" color="brown-7" />
+              </q-item-section>
+              <q-item-section>
+                <q-item-label>{{ nombreDocumento(d) }}</q-item-label>
+                <q-item-label caption>
+                  {{ [d.entidad, d.numero ? 'N° ' + d.numero : '', d.fecha_emision ? formatearFecha(d.fecha_emision) : '', d.publico ? 'lo ve el comprador' : ''].filter(Boolean).join(' · ') }}
+                </q-item-label>
+              </q-item-section>
+              <q-item-section side>
+                <div class="row items-center no-wrap">
+                  <q-btn flat round dense icon="download" color="brown-8" aria-label="Descargar" @click="descargar(d)"><q-tooltip>Descargar</q-tooltip></q-btn>
+                  <q-btn flat round dense icon="delete" color="negative" aria-label="Eliminar" @click="eliminarDocumento(loteVentana, d)"><q-tooltip>Eliminar</q-tooltip></q-btn>
+                </div>
+              </q-item-section>
+            </q-item>
+            <q-item v-for="d in documentosQueFaltan(loteVentana)" :key="d.value">
+              <q-item-section avatar><q-icon name="radio_button_unchecked" color="grey-6" /></q-item-section>
+              <q-item-section>
+                <q-item-label class="text-grey-8">{{ d.label }}</q-item-label>
+                <q-item-label caption>Falta subirlo</q-item-label>
+              </q-item-section>
+              <q-item-section side><q-btn flat dense no-caps color="brown-8" label="Subir" @click="abrirDialogoDocumento(loteVentana, d.value)" /></q-item-section>
+            </q-item>
+          </q-list>
+          <q-btn outline no-caps color="brown-8" icon="upload_file" label="Subir otro documento" class="q-mt-md" @click="abrirDialogoDocumento(loteVentana, 'otro')" />
+        </q-card-section>
+      </q-card>
+    </q-dialog>
+
     <!-- Subir fotos de la entrega -->
     <q-dialog v-model="dlgFotos" :persistent="subiendoFotos">
       <q-card class="caja-tema" style="width: 100%; max-width: 460px">
@@ -602,6 +617,7 @@ import { buscarLugares, nombreDelPunto } from '@/utils/nominatim'
 import { iconoPin } from '@/utils/capasMapa'
 import { mensajeDeError } from '@/utils/descargas'
 import MapaCafe from '@/components/mapa/MapaCafe.vue'
+import AccionesEnvio from '@/components/AccionesEnvio.vue'
 import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
 import ElegirFotos from '@/components/ElegirFotos.vue'
 import FotosEntrega from '@/components/FotosEntrega.vue'
@@ -889,6 +905,15 @@ function formatearFecha (fecha) {
   return aFecha(fecha).toLocaleDateString('es-BO')
 }
 
+// ---------- Las tarjetas (chofer, entrega, documentos) y su ventana ----------
+const TITULOS_VENTANA = { chofer: 'Ubicación en vivo del chofer', entrega: 'Entrega', documentos: 'Documentos de exportación' }
+const ventana = reactive({ abierta: false, cual: 'chofer', loteId: null })
+// Siempre el de la lista, que se pone al día sola
+const loteVentana = computed(() => admin.lotesExportados.find(c => c.id === ventana.loteId) || null)
+function abrirVentana (cual, c) {
+  Object.assign(ventana, { abierta: true, cual, loteId: c.id })
+}
+
 // ---------- La entrega ----------
 function entregaDe (c) {
   const x = c.exportacion
@@ -1033,7 +1058,7 @@ async function guardarEnvio () {
       if (error) {
         $q.notify({
           type: 'warning', timeout: 9000,
-          message: `El estado quedó guardado, pero no se ${faltan.length === 1 ? 'subió 1 foto' : `subieron ${faltan.length} fotos`}: ${error.response?.data?.message || 'revisa tu conexión.'} Súbela desde «Subir foto de la entrega».`
+          message: `El estado quedó guardado, pero no se ${faltan.length === 1 ? 'subió 1 foto' : `subieron ${faltan.length} fotos`}: ${error.response?.data?.message || 'revisa tu conexión.'} Súbela en la tarjeta «Entrega».`
         })
       }
     }
@@ -1065,11 +1090,12 @@ async function crearEnlace (c) {
   ocupadoEnlace.value = c.id
   try {
     const token = await admin.crearEnlaceChofer(c.id)
+    abrirVentana('chofer', c) // lo que sigue: mandárselo
     try {
       await copyToClipboard(urlChofer(token))
       $q.notify({ type: 'positive', message: 'Enlace creado y copiado. Mándaselo al chofer.' })
     } catch {
-      $q.notify({ type: 'positive', message: 'Enlace creado. Usa "Copiar enlace" o "Enviar por WhatsApp".' })
+      $q.notify({ type: 'positive', message: 'Enlace creado. Mándaselo al chofer por WhatsApp.' })
     }
   } catch (err) {
     $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo crear el enlace.' })
@@ -1110,7 +1136,7 @@ async function enviarWhatsapp (c) {
 function desactivarEnlace (c) {
   $q.dialog({
     title: 'Desactivar enlace del chofer',
-    message: 'El celular del chofer va a dejar de mandar su ubicación. si después quieres volver a seguirlo, tienes que crear un enlace nuevo.',
+    message: 'El celular del chofer va a dejar de mandar su ubicación. Si después quieres volver a seguirlo, tienes que crear un enlace nuevo.',
     cancel: { label: 'Cancelar', flat: true, noCaps: true, color: 'grey-8' },
     ok: { label: 'Desactivar', unelevated: true, noCaps: true, color: 'negative' }
   }).onOk(async () => {
@@ -1140,9 +1166,12 @@ const subiendo = ref(false)
 const loteDocumento = ref(null)
 const formDocumento = ref({})
 
-function abrirDialogoDocumento (c) {
+const documentosQueFaltan = c => TIPOS_DOCUMENTO.filter(t => t.value !== 'otro' && !(c.documentos || []).some(d => d.tipo === t.value))
+
+function abrirDialogoDocumento (c, tipo = documentosQueFaltan(c)[0]?.value || 'otro') {
   loteDocumento.value = c
-  formDocumento.value = { tipo: 'fitosanitario', nombre: '', numero: '', fecha_emision: '', publico: true, archivo: null }
+  // La declaración de aduana suele tener precios: por defecto no sale en el QR
+  formDocumento.value = { tipo, nombre: '', numero: '', fecha_emision: '', publico: tipo !== 'declaracion_aduana', archivo: null }
   dlgDocumento.value = true
 }
 
@@ -1332,6 +1361,17 @@ html[data-tema="oscuro"] .llegada--bien {
 html[data-tema="oscuro"] .llegada--mal {
   background: rgba(239, 83, 80, 0.16);
   color: #ef9a9a;
+}
+.ventana__botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.lista-documentos {
+  background: rgba(255, 255, 255, 0.55);
+}
+html[data-tema="oscuro"] .lista-documentos {
+  background: rgba(255, 255, 255, 0.05);
 }
 .form-carga {
   display: grid;
