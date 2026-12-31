@@ -64,6 +64,14 @@ class AvisosComprador
             'es' => ['Tu café llegó', 'Lote :lote:lugar. Cuando lo revises, dinos en "Mis compras" cómo llegó.', '/comprador/compras'],
             'en' => ['Your coffee has arrived', 'Lot :lote:lugar. Once you check it, tell us in "My purchases" how it arrived.', '/comprador/compras'],
         ],
+        'viaje_llego_puerto' => [
+            'es' => ['Tu café llegó al puerto', 'Lote :lote · :lugar, según el GPS del chofer. Lo que sigue es el barco.', '/comprador/compras'],
+            'en' => ['Your coffee reached the port', "Lot :lote · :lugar, according to the driver's GPS. Next comes the ship.", '/comprador/compras'],
+        ],
+        'viaje_llego_destino' => [
+            'es' => ['El camión ya llegó a tu ciudad', 'Lote :lote · :lugar, según el GPS del chofer. Cuando lo recibas, toca «Ya me llegó».', '/comprador/compras'],
+            'en' => ['The truck has reached your city', "Lot :lote · :lugar, according to the driver's GPS. When you receive it, tap \"It arrived\".", '/comprador/compras'],
+        ],
         'reclamo_respondido' => [
             'es' => ['La cooperativa respondió tu reclamo', 'Lote :lote: :respuesta', '/comprador/compras'],
             'en' => ['The cooperative answered your claim', 'Lot :lote: :respuesta', '/comprador/compras'],

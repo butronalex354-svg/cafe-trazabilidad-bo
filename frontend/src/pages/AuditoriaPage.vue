@@ -322,6 +322,8 @@ const ACCIONES = {
   atender_reclamo: ['Reclamo atendido', 'support_agent', 'positive'],
   enlace_chofer: ['Enlace del chofer creado', 'share_location', 'blue-7'],
   quitar_enlace_chofer: ['Enlace del chofer desactivado', 'location_disabled', 'grey-7'],
+  chofer_acepto: ['El chofer aceptó compartir su ubicación', 'how_to_reg', 'green-7'],
+  datos_carga: ['Datos de la carga cambiados', 'inventory_2', 'amber-8'],
   subir_documento: ['Documento de exportación subido', 'upload_file', 'teal-7'],
   eliminar_documento: ['Documento de exportación eliminado', 'delete', 'negative'],
   pedir_lote: ['Un comprador pidió un lote', 'shopping_bag', 'teal-7'],

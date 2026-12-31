@@ -83,7 +83,15 @@ export function lineaRuta (latlngs, { pendiente = false } = {}) {
 // oscuro y el azul mas claro para que se note tambien sobre el mar del satelite.
 export const COLOR_MEDIO = { camion: '#ffb300', barco: '#1e88e5' }
 const COLOR_PENDIENTE = { camion: '#ffc233', barco: '#4fc3f7' }
-export function lineaTramo (latlngs, medio = 'camion', { pendiente = false } = {}) {
+// Lo que ya recorrió va entero y en verde: es lo que está comprobado.
+const COLOR_COMPROBADO = '#2e9e3a'
+export function lineaTramo (latlngs, medio = 'camion', { pendiente = false, comprobado = false } = {}) {
+  if (comprobado) {
+    return L.featureGroup([
+      L.polyline(latlngs, { color: '#fff', weight: 8, opacity: 0.75, lineCap: 'round', lineJoin: 'round', interactive: false }),
+      L.polyline(latlngs, { color: COLOR_COMPROBADO, weight: 4.5, opacity: 1, lineCap: 'round', lineJoin: 'round' })
+    ])
+  }
   if (pendiente) {
     return L.featureGroup([
       L.polyline(latlngs, { color: '#10263a', weight: 7, opacity: 0.5, lineCap: 'round', lineJoin: 'round' }),
@@ -105,12 +113,16 @@ export function lineaTramo (latlngs, medio = 'camion', { pendiente = false } = {
   ])
 }
 
-// Rastro que dejo el GPS del celular del chofer (verde, fino)
+// Rastro que dejo el GPS del celular del chofer: comprobado, igual que lo recorrido
 export function lineaGps (latlngs) {
-  return L.featureGroup([
-    L.polyline(latlngs, { color: '#1b5e20', weight: 5, opacity: 0.35, interactive: false }),
-    L.polyline(latlngs, { color: '#66bb6a', weight: 2.5, opacity: 0.95, interactive: false })
-  ])
+  return lineaTramo(latlngs, 'camion', { comprobado: true })
+}
+
+// Nombre escrito al lado de un marcador, siempre a la vista (la parcela, el
+// puerto, el destino)
+export function nombreEnMapa (marcador, nombre, direccion = 'right', corrimiento = [12, 0]) {
+  if (!nombre) return marcador
+  return marcador.bindTooltip(escapar(nombre), { permanent: true, direction: direccion, offset: corrimiento, className: 'nombre-mapa', opacity: 1 })
 }
 
 // Donde esta el lote ahora: un camion o un barco con un pulso, como el punto

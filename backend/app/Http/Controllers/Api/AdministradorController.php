@@ -20,6 +20,7 @@ use App\Services\Rutas\EstimadorLlegada;
 use App\Services\Rutas\PorTierra;
 use App\Support\AuditoriaLegible;
 use App\Support\AvisosComprador;
+use App\Support\DatosDeCarga;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -687,6 +688,12 @@ class AdministradorController extends Controller
                 new OA\Property(property: 'comprador_id', type: 'integer', nullable: true, description: 'Cuenta del comprador: lo ve en "Mis compras"'),
                 new OA\Property(property: 'medio_transporte', type: 'string', enum: ['camion', 'barco'], description: 'camion: por tierra hasta el destino (solo países de Sudamérica a los que se llega por carretera); barco: en camión hasta el puerto y de ahí por mar'),
                 new OA\Property(property: 'puerto_embarque', type: 'string', enum: ['arica', 'iquique', 'ilo', 'matarani'], nullable: true, description: 'Solo en barco (Arica si no se indica)'),
+                new OA\Property(property: 'kg', type: 'number', nullable: true, description: 'Cuánto se manda (si no se indica, lo que quedaba en inventario)'),
+                new OA\Property(property: 'sacos', type: 'integer', nullable: true, example: 10),
+                new OA\Property(property: 'chofer_nombre', type: 'string', nullable: true, description: 'No sale en la página pública'),
+                new OA\Property(property: 'placa', type: 'string', nullable: true, description: 'No sale en la página pública'),
+                new OA\Property(property: 'transportista', type: 'string', nullable: true, description: 'No sale en la página pública'),
+                new OA\Property(property: 'precinto', type: 'string', nullable: true, description: 'No sale en la página pública'),
                 new OA\Property(property: 'numero_guia', type: 'string', nullable: true, description: 'Número de contenedor'),
                 new OA\Property(property: 'enlace_seguimiento', type: 'string', format: 'uri', nullable: true, description: 'Página de seguimiento de la naviera'),
                 new OA\Property(property: 'precio_productor_bs', type: 'number', nullable: true, description: 'Precio pagado al productor, en Bs por quintal (46 kg)'),
@@ -717,7 +724,7 @@ class AdministradorController extends Controller
 
         // A donde va el lote: el comprador de otro pais lo ve en la pagina
         // del QR (menos el nombre del comprador) y sirve para el mapa de la ruta.
-        $validator = Validator::make($request->all(), [
+        $validator = Validator::make($request->all(), DatosDeCarga::reglas() + [
             'pais_destino' => 'required|string|max:80',
             'ciudad_destino' => 'required|string|max:120',
             'comprador' => 'required_without:comprador_id|nullable|string|max:150',
@@ -731,20 +738,17 @@ class AdministradorController extends Controller
                 }
             }],
             'puerto_embarque' => 'nullable|in:' . implode(',', array_keys(config('rutas.puertos'))),
-            'numero_guia' => 'nullable|string|max:80',
             'precio_productor_bs' => 'nullable|numeric|min:0|max:100000',
             'mostrar_precio' => 'nullable|boolean',
-            'enlace_seguimiento' => 'nullable|url:http,https|max:500',
             'lat_destino' => 'nullable|numeric|between:-90,90|required_with:lng_destino',
             'lng_destino' => 'nullable|numeric|between:-180,180|required_with:lat_destino',
-        ], [
+        ], DatosDeCarga::mensajes() + [
             'pais_destino.required' => 'Indica el país de destino.',
             'ciudad_destino.required' => 'Indica la ciudad o puerto de destino.',
             'comprador.required_without' => 'Indica quién compra el lote.',
             'comprador_id.exists' => 'Ese comprador no existe.',
             'medio_transporte.required' => 'Elige el medio de transporte.',
             'medio_transporte.in' => 'El transporte puede ser en camión (por tierra) o en barco (en camión hasta el puerto y luego por mar).',
-            'enlace_seguimiento.url' => 'El enlace de seguimiento tiene que ser una dirección web (https://...).',
         ]);
 
         if ($validator->fails()) {
@@ -758,7 +762,13 @@ class AdministradorController extends Controller
         $cuentaComprador = $request->filled('comprador_id') ? Comprador::with('usuario')->find($request->comprador_id) : null;
         $nombreComprador = $request->input('comprador') ?: $cuentaComprador?->nombreParaMostrar();
 
-        DB::transaction(function () use ($cosecha, $request, $cuentaComprador, $nombreComprador) {
+        $carga = DatosDeCarga::limpiar($request->all());
+        // Si no se dice cuanto va, va todo lo que quedaba en el inventario
+        if (($carga['kg'] ?? null) === null && $cosecha->inventario->cantidad_disponible > 0) {
+            $carga['kg'] = (float) $cosecha->inventario->cantidad_disponible;
+        }
+
+        DB::transaction(function () use ($cosecha, $request, $cuentaComprador, $nombreComprador, $carga) {
             $cosecha->inventario->update([
                 'estado' => 'exportado',
                 'cantidad_disponible' => 0,
@@ -768,9 +778,8 @@ class AdministradorController extends Controller
                 ? config('rutas.puertos.' . ($request->input('puerto_embarque') ?: 'arica'))
                 : null;
             Exportacion::updateOrCreate(['cosecha_id' => $cosecha->id], $request->only([
-                'pais_destino', 'ciudad_destino', 'medio_transporte',
-                'numero_guia', 'enlace_seguimiento', 'lat_destino', 'lng_destino', 'precio_productor_bs',
-            ]) + [
+                'pais_destino', 'ciudad_destino', 'medio_transporte', 'lat_destino', 'lng_destino', 'precio_productor_bs',
+            ]) + $carga + [
                 'comprador' => $nombreComprador,
                 'comprador_id' => $cuentaComprador?->id,
                 'mostrar_precio' => $request->boolean('mostrar_precio', true),
@@ -793,7 +802,7 @@ class AdministradorController extends Controller
                 ['campo' => 'Comprador', 'valor' => $nombreComprador . ($cuentaComprador ? ' (con cuenta en el sistema)' : '')],
                 ['campo' => 'Transporte', 'valor' => $transporte],
                 $puertoElegido ? ['campo' => 'Puerto de embarque', 'valor' => $puertoElegido] : null,
-                $request->numero_guia ? ['campo' => 'Número de contenedor', 'valor' => $request->numero_guia] : null,
+                ...DatosDeCarga::valores($cosecha->exportacion()->first(), array_diff(array_keys(DatosDeCarga::CAMPOS), ['enlace_seguimiento'])),
                 $request->filled('precio_productor_bs') ? ['campo' => 'Precio al productor', 'valor' => number_format((float) $request->precio_productor_bs, 2, ',', '.') . ' Bs por quintal'] : null,
             ]))]);
 
@@ -802,6 +811,71 @@ class AdministradorController extends Controller
             'inventario' => $cosecha->inventario->fresh(),
             'exportacion' => $cosecha->exportacion()->first(),
         ]);
+    }
+
+    /**
+     * Que va y quien lo lleva: se completa cuando se sabe (el chofer, la placa,
+     * el precinto y el contenedor se conocen al cargar, no al autorizar).
+     */
+    #[OA\Put(
+        path: '/administrador/lotes/{id}/carga',
+        summary: 'Cambia los datos de la carga: kg, sacos, chofer, placa, empresa, precinto y contenedor',
+        tags: ['Administrador'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'), description: 'ID de la cosecha (lote)')],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(properties: [
+            new OA\Property(property: 'kg', type: 'number', nullable: true),
+            new OA\Property(property: 'sacos', type: 'integer', nullable: true),
+            new OA\Property(property: 'chofer_nombre', type: 'string', nullable: true),
+            new OA\Property(property: 'placa', type: 'string', nullable: true),
+            new OA\Property(property: 'transportista', type: 'string', nullable: true),
+            new OA\Property(property: 'precinto', type: 'string', nullable: true),
+            new OA\Property(property: 'numero_guia', type: 'string', nullable: true),
+            new OA\Property(property: 'enlace_seguimiento', type: 'string', nullable: true),
+        ])),
+        responses: [
+            new OA\Response(response: 200, description: 'Datos guardados'),
+            new OA\Response(response: 422, description: 'Dato inválido, el lote no fue exportado o el comprador ya lo recibió'),
+        ]
+    )]
+    public function datosDeCarga(Request $request, int $cosechaId)
+    {
+        $this->verificarAdministrador($request);
+
+        $cosecha = Cosecha::with('exportacion')->findOrFail($cosechaId);
+        $x = $cosecha->exportacion;
+        if (! $x) {
+            return response()->json(['message' => 'Primero autoriza la exportación de este lote.'], 422);
+        }
+        // Despues de recibir ya no: es contra lo que el comprador comparo
+        if ($x->recibido_el) {
+            return response()->json(['message' => 'El comprador ya confirmó que le llegó: los datos de la carga no se pueden cambiar.'], 422);
+        }
+
+        $validator = Validator::make($request->all(), DatosDeCarga::reglas(), DatosDeCarga::mensajes());
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
+
+        $antes = $x->only(array_keys(DatosDeCarga::CAMPOS));
+        $x->update(DatosDeCarga::limpiar($request->all()));
+        $x->refresh();
+
+        $cambios = [];
+        foreach (DatosDeCarga::CAMPOS as $campo => $nombre) {
+            $a = DatosDeCarga::mostrar($campo, $antes[$campo]);
+            $d = DatosDeCarga::mostrar($campo, $x->$campo);
+            if ($a !== $d) {
+                $cambios[] = ['campo' => $nombre, 'antes' => $a, 'despues' => $d];
+            }
+        }
+        if ($cambios) {
+            Auditoria::registrar($request->user()->id, null, 'datos_carga',
+                "Cambió los datos de la carga del lote {$cosecha->codigo_trazabilidad}.",
+                ['lote' => $cosecha->codigo_trazabilidad, 'cambios' => $cambios]);
+        }
+
+        return response()->json(['message' => 'Datos de la carga guardados.', 'exportacion' => $x]);
     }
 
     /**

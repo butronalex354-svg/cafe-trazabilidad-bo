@@ -62,6 +62,7 @@ Route::get('/trazabilidad/{codigo}/certificaciones/{id}', [CertificacionControll
 
 // Celular del chofer: comparte su GPS con el enlace que le paso el Administrador (sin cuenta)
 Route::get('/chofer/{token}', [SeguimientoController::class, 'chofer'])->middleware('throttle:30,1,chofer');
+Route::post('/chofer/{token}/aceptar', [SeguimientoController::class, 'aceptarChofer'])->middleware('throttle:12,1,chofer-aceptar');
 Route::post('/chofer/{token}/posiciones', [SeguimientoController::class, 'guardarPosiciones'])->middleware('throttle:30,1,chofer');
 Route::post('/chofer/{token}/fotos', [SeguimientoController::class, 'subirFotoChofer'])->middleware('throttle:12,1,fotos-chofer');
 
@@ -136,6 +137,8 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         Route::put('/comprador/pedidos/{id}/muestra-recibida', [CompradorController::class, 'muestraRecibida']);
         Route::put('/comprador/idioma', [CompradorController::class, 'idioma']);
         Route::get('/comprador/compras', [CompradorController::class, 'compras']);
+        // Donde esta su compra, con el punto exacto (la pagina del QR solo dice cerca de que ciudad)
+        Route::get('/comprador/compras/{id}/seguimiento', [SeguimientoController::class, 'porCompra']);
         Route::put('/comprador/compras/{id}/recibido', [CompradorController::class, 'recibido']);
         Route::delete('/comprador/compras/{id}/recibido', [CompradorController::class, 'deshacerRecibido']);
         Route::post('/comprador/compras/{id}/fotos', [FotoEntregaController::class, 'subirComprador'])->middleware('throttle:20,1,fotos-entrega');
@@ -189,6 +192,7 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         Route::post('/administrador/respaldo', [ArchivoController::class, 'respaldo'])->middleware('throttle:3,1,respaldo');
         Route::get('/administrador/lotes-para-exportar', [AdministradorController::class, 'lotesParaExportar']);
         Route::put('/administrador/lotes/{id}/autorizar-exportacion', [AdministradorController::class, 'autorizarExportacion']);
+        Route::put('/administrador/lotes/{id}/carga', [AdministradorController::class, 'datosDeCarga']);
         Route::get('/administrador/lotes-exportados', [AdministradorController::class, 'lotesExportados']);
         Route::post('/administrador/lotes/{id}/envio', [AdministradorController::class, 'agregarEstadoEnvio']);
         Route::get('/administrador/lotes/{id}/seguimiento', [SeguimientoController::class, 'porLote']);

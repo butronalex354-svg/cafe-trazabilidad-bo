@@ -388,6 +388,8 @@ class CompradorController extends Controller
             required: ['llegada'],
             properties: [
                 new OA\Property(property: 'llegada', type: 'string', enum: ['bien', 'con_problemas']),
+                new OA\Property(property: 'sacos_recibidos', type: 'integer', nullable: true, description: 'Cuántos sacos contó: si no son los que salieron, se avisa a la cooperativa'),
+                new OA\Property(property: 'precinto_llegada', type: 'string', enum: ['ok', 'mal', 'no_vi'], nullable: true, description: 'ok: mismo número y sin romper; mal: roto o con otro número'),
                 new OA\Property(property: 'fecha', type: 'string', format: 'date', nullable: true, description: 'El día en que llegó (hoy si no se indica)'),
                 new OA\Property(property: 'puntaje', type: 'number', nullable: true, description: 'Su puntaje SCA (0 a 100)'),
                 new OA\Property(property: 'comentario', type: 'string', nullable: true, description: 'Obligatorio si llegó con problemas (se vuelve un reclamo)'),
@@ -412,7 +414,11 @@ class CompradorController extends Controller
             'fecha' => "nullable|date_format:Y-m-d|after_or_equal:{$desde}|before_or_equal:{$hasta}",
             'puntaje' => 'nullable|numeric|min:0|max:100',
             'comentario' => 'nullable|required_if:llegada,con_problemas|string|max:1000',
+            'sacos_recibidos' => 'nullable|integer|min:0|max:100000',
+            'precinto_llegada' => 'nullable|in:ok,mal,no_vi',
         ], [
+            'sacos_recibidos.integer' => self::t('Los sacos tienen que ser un número entero.', 'Bags must be a whole number.'),
+            'sacos_recibidos.min' => self::t('Los sacos no pueden ser menos de 0.', 'Bags cannot be less than 0.'),
             'llegada.required' => self::t('Dinos si llegó bien o con problemas.', 'Tell us whether it arrived well or with problems.'),
             'fecha.date_format' => self::t('Revisa el día en que llegó.', 'Check the day it arrived.'),
             'fecha.after_or_equal' => self::t('No pudo llegar antes de que se autorizara el envío.', 'It could not arrive before the shipment was authorized.'),
@@ -436,6 +442,8 @@ class CompradorController extends Controller
                 'llegada' => $request->llegada,
                 'puntaje_comprador' => $request->input('puntaje'),
                 'comentario_comprador' => $request->input('comentario') ?: null,
+                'sacos_recibidos' => $request->input('sacos_recibidos'),
+                'precinto_llegada' => $request->input('precinto_llegada'),
             ]);
 
             // Si llego con problemas, la cooperativa lo ve como un reclamo (uno
@@ -455,10 +463,14 @@ class CompradorController extends Controller
             return [$antes[0] === null, $envio->wasRecentlyCreated];
         });
 
+        $x = $cosecha->exportacion;
+        $noCoincide = $x->noCoincide();
         Auditoria::registrar($usuario->id, $usuario->id, 'cafe_recibido',
             "{$usuario->nombre} dijo que el lote {$cosecha->codigo_trazabilidad} llegó " . ($request->llegada === 'bien' ? 'bien' : 'con problemas') . '.',
             ['lote' => $cosecha->codigo_trazabilidad, 'valores' => array_values(array_filter([
                 $entregadoSolo ? ['campo' => 'Estado del envío', 'valor' => 'Pasó a Entregado con esta confirmación'] : null,
+                $x->sacos_recibidos !== null ? ['campo' => 'Sacos que recibió', 'valor' => $x->sacos_recibidos . ($x->sacos ? " de {$x->sacos}" : '')] : null,
+                $x->precinto_llegada ? ['campo' => 'Precinto', 'valor' => ['ok' => 'Mismo número y sin romper', 'mal' => 'Roto o con otro número', 'no_vi' => 'No lo revisó'][$x->precinto_llegada]] : null,
                 $request->filled('puntaje') ? ['campo' => 'Su puntaje', 'valor' => self::numero((float) $request->puntaje)] : null,
                 $request->filled('comentario') ? ['campo' => 'Comentario', 'valor' => $request->comentario] : null,
             ]))]);
@@ -467,15 +479,20 @@ class CompradorController extends Controller
             AvisosComprador::aLosAdministradores(
                 'El comprador confirmó la entrega',
                 "{$comprador->nombreParaMostrar()} dice que el lote {$cosecha->codigo_trazabilidad} le llegó "
-                    . ($request->llegada === 'bien' ? 'bien.' : "con problemas: \"{$request->comentario}\""),
+                    . ($request->llegada === 'bien' ? 'bien.' : "con problemas: \"{$request->comentario}\"")
+                    . ($noCoincide ? ' OJO, no coincide: ' . implode(' y ', $noCoincide) . '.' : ''),
                 $request->llegada === 'bien' ? "/administrador/exportacion?ver={$cosecha->id}" : '/administrador/reclamos'
             );
         }
 
+        $avisoDiferencia = $noCoincide
+            ? self::t(' También le avisamos lo que no coincide con lo que se mandó.', ' We also told them what does not match what was shipped.')
+            : '';
+
         return response()->json([
-            'message' => $request->llegada === 'bien'
+            'message' => ($request->llegada === 'bien'
                 ? self::t('¡Gracias! La cooperativa y el productor ya saben cómo te llegó su café.', 'Thank you! The cooperative and the producer now know how their coffee arrived.')
-                : self::t('Gracias. Tu reclamo le llegó a la cooperativa; te responde por aquí.', 'Thank you. Your claim reached the cooperative; they will reply here.'),
+                : self::t('Gracias. Tu reclamo le llegó a la cooperativa; te responde por aquí.', 'Thank you. Your claim reached the cooperative; they will reply here.')) . $avisoDiferencia,
             'exportacion' => $cosecha->exportacion->fresh(),
         ]);
     }
@@ -509,7 +526,10 @@ class CompradorController extends Controller
         $usuario = $request->user();
         DB::transaction(function () use ($cosecha, $entrega) {
             $entrega->deshacer($cosecha);
-            $cosecha->exportacion->update(['recibido_el' => null, 'llegada' => null, 'puntaje_comprador' => null, 'comentario_comprador' => null]);
+            $cosecha->exportacion->update([
+                'recibido_el' => null, 'llegada' => null, 'puntaje_comprador' => null, 'comentario_comprador' => null,
+                'sacos_recibidos' => null, 'precinto_llegada' => null,
+            ]);
             $cosecha->fotosEntrega()->where('subida_por', 'comprador')->get()->each->delete();
         });
 

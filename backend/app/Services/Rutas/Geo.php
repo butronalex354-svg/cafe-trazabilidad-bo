@@ -109,7 +109,37 @@ final class Geo
         return $salida;
     }
 
-    /** Distancia (en grados, en el plano) de un punto a un segmento. */
+    /**
+     * A cuantos km pasa una linea de un punto, y en que pedazo de la linea
+     * (el indice de su primer vertice).
+     *
+     * @return array{0: float, 1: int}
+     */
+    public static function cercaDeLinea(array $punto, array $linea): array
+    {
+        [$lat, $lng] = $punto;
+        // Plano local en km alrededor del punto: de sobra para decir "cerca"
+        $kmLng = 111.32 * cos(deg2rad($lat));
+        $plano = fn ($p) => [($p[0] - $lat) * 110.57, ($p[1] - $lng) * $kmLng];
+
+        $menor = INF;
+        $indice = 0;
+        $n = count($linea);
+        if ($n === 1) {
+            return [self::km($lat, $lng, $linea[0][0], $linea[0][1]), 0];
+        }
+        for ($i = 1; $i < $n; $i++) {
+            $d = self::distanciaALinea([0.0, 0.0], $plano($linea[$i - 1]), $plano($linea[$i]));
+            if ($d < $menor) {
+                $menor = $d;
+                $indice = $i - 1;
+            }
+        }
+
+        return [$menor, $indice];
+    }
+
+    /** Distancia (en las unidades de los puntos, en el plano) de un punto a un segmento. */
     private static function distanciaALinea(array $p, array $a, array $b): float
     {
         [$y, $x] = $p;

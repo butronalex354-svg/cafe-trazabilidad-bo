@@ -7,6 +7,9 @@ use App\Models\Envio;
 use App\Services\Rutas\EstimadorLlegada;
 use App\Services\Rutas\Geo;
 use App\Services\Rutas\RedMaritima;
+use App\Services\Viaje\PasosViaje;
+use App\Services\Viaje\PlanViaje;
+use App\Services\Viaje\VigilanteViaje;
 use Illuminate\Console\Command;
 
 /**
@@ -14,6 +17,8 @@ use Illuminate\Console\Command;
  * cargaron antes, cuando el mapa solo unia los puntos con lineas rectas.
  * En un envio por barco, desde la etapa que esta en el puerto de embarque
  * en adelante se viaja por mar.
+ * Tambien deja calculado el plan de los viajes que siguen en camino (para
+ * los pasos y los avisos) y borra el GPS viejo de los que ya terminaron.
  */
 class CalcularRutasEnvios extends Command
 {
@@ -21,7 +26,7 @@ class CalcularRutasEnvios extends Command
 
     protected $description = 'Calcula por dónde viajó cada lote entre una etapa del envío y la siguiente';
 
-    public function handle(EstimadorLlegada $estimador): int
+    public function handle(EstimadorLlegada $estimador, PlanViaje $planes, PasosViaje $pasos): int
     {
         $lotes = Cosecha::whereHas('envios', fn ($q) => $q->whereNotNull('lat'))
             ->with(['exportacion', 'parcela', 'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id')])
@@ -66,7 +71,13 @@ class CalcularRutasEnvios extends Command
             }
         }
 
-        $this->info("Listo: {$calculadas} tramos calculados.");
+        $enViaje = Cosecha::whereHas('exportacion')
+            ->whereDoesntHave('envios', fn ($q) => $q->where('estado', 'entregado'))
+            ->with(['exportacion', 'parcela'])->get()
+            ->filter(fn (Cosecha $c) => $planes->de($c) !== null)->count();
+        $borrados = VigilanteViaje::borrarGpsViejo($pasos, true);
+
+        $this->info("Listo: {$calculadas} tramos calculados, {$enViaje} viajes con su plan, {$borrados} puntos GPS viejos borrados.");
 
         return self::SUCCESS;
     }

@@ -191,6 +191,9 @@
             <div v-if="lote.exportacion.medio_transporte === 'barco' && lote.exportacion.puerto_embarque" class="text-caption text-grey-8">
               <q-icon name="anchor" size="14px" /> {{ t.puerto(lote.exportacion.puerto_embarque) }}
             </div>
+            <div v-if="lote.exportacion.kg || lote.exportacion.sacos" class="text-caption text-grey-8">
+              <q-icon name="inventory_2" size="14px" /> {{ t.carga(lote.exportacion.kg ? numero(lote.exportacion.kg, 0) : '', lote.exportacion.sacos) }}
+            </div>
             <div v-if="lote.exportacion.numero_guia" class="text-caption text-grey-7">{{ t.guia }}: {{ lote.exportacion.numero_guia }}</div>
             <div v-if="lote.exportacion.precio_productor_bs" class="precio q-mt-sm">
               <q-icon name="handshake" color="green-8" size="20px" />
@@ -215,7 +218,7 @@
             :idioma="idioma"
             :url-seguimiento="lote.exportacion ? `/trazabilidad/${encodeURIComponent(lote.codigo_trazabilidad)}/seguimiento` : ''"
             :key="idioma"
-            height="320px"
+            height="380px"
             class="q-mb-md"
           />
           <q-timeline v-if="lote.envios?.length" color="brown-7">
@@ -411,6 +414,7 @@ const TEXTOS = {
     vigente: 'Vigente',
     vencida: 'Vencida',
     guia: 'N° de contenedor o guía',
+    carga: (kg, sacos) => [kg ? `${kg} kg` : '', sacos ? (sacos === 1 ? '1 saco' : `${sacos} sacos`) : ''].filter(Boolean).join(' · '),
     seguirTransportista: 'Seguir el envío en la página del transportista',
     calidad: 'Calidad',
     sinCalidad: 'Todavía no se registraron controles de calidad para este lote.',
@@ -493,6 +497,7 @@ const TEXTOS = {
     vigente: 'Valid',
     vencida: 'Expired',
     guia: 'Container or air waybill no.',
+    carga: (kg, sacos) => [kg ? `${kg} kg` : '', sacos ? (sacos === 1 ? '1 bag' : `${sacos} bags`) : ''].filter(Boolean).join(' · '),
     seguirTransportista: "Track the shipment on the carrier's website",
     calidad: 'Quality',
     sinCalidad: 'No quality checks have been recorded for this lot yet.',

@@ -217,6 +217,14 @@ export const useAdministradorStore = defineStore('administrador', {
       return data
     },
 
+    // Kg, sacos, chofer, placa, precinto... de un lote ya autorizado
+    async guardarCarga (cosechaId, datos) {
+      const { data } = await api.put(`/administrador/lotes/${cosechaId}/carga`, datos)
+      const lote = this.lotesExportados.find(c => c.id === cosechaId)
+      if (lote) lote.exportacion = { ...lote.exportacion, ...data.exportacion }
+      return data
+    },
+
     async asignarComprador (cosechaId, compradorId) {
       const { data } = await api.put(`/administrador/lotes/${cosechaId}/comprador`, { comprador_id: compradorId })
       const lote = this.lotesExportados.find(c => c.id === cosechaId)

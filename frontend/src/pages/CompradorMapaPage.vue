@@ -756,7 +756,7 @@ async function cargarEnvios () {
   const datos = { ...seguimientos.value }
   await Promise.all(enCamino.value.map(async c => {
     try {
-      const { data } = await api.get(`/trazabilidad/${encodeURIComponent(c.codigo_trazabilidad)}/seguimiento`)
+      const { data } = await api.get(`/comprador/compras/${c.id}/seguimiento`)
       datos[c.codigo_trazabilidad] = data
     } catch { /* se queda con la última posición conocida */ }
   }))

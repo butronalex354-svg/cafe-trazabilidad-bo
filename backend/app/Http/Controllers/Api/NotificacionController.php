@@ -15,6 +15,8 @@ use App\Models\Reclamo;
 use App\Models\SolicitudPassword;
 use App\Models\User;
 use App\Models\Verificacion;
+use App\Services\Viaje\PasosViaje;
+use App\Services\Viaje\VigilanteViaje;
 use App\Support\AvisosComprador;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -31,14 +33,19 @@ use OpenApi\Attributes as OA;
  *  - Verificador: lotes que esperan su revisión.
  *  - Administrador: cuentas por aprobar, pedidos de contraseña nueva,
  *    pedidos de compradores, reclamos, entregas que confirmo el comprador,
- *    fotos que mando el chofer, lotes listos para exportar y la copia de
- *    seguridad atrasada.
+ *    fotos que mando el chofer, lo que muestra el GPS de los camiones (sin
+ *    señal, parados, fuera de ruta, en el puerto), lotes listos para exportar
+ *    y la copia de seguridad atrasada.
  *  - Comprador (en su idioma): respuestas y ofertas, muestras, como va el
  *    envio de lo que compro, reclamos respondidos y cafe nuevo como el que busca.
  */
 class NotificacionController extends Controller
 {
     private const MAXIMO = 15;
+
+    public function __construct(private VigilanteViaje $vigilante, private PasosViaje $pasos)
+    {
+    }
 
     #[OA\Get(
         path: '/notificaciones',
@@ -276,6 +283,7 @@ class NotificacionController extends Controller
             ->orderByDesc('recibido_el')
             ->limit(10)
             ->get()
+            ->reject(fn (Exportacion $x) => $x->noCoincide())
             ->map(fn (Exportacion $x) => [
                 'tipo' => 'entrega_confirmada',
                 'icono' => 'where_to_vote',
@@ -284,6 +292,25 @@ class NotificacionController extends Controller
                 'fecha' => $this->fecha($x->recibido_el),
                 'ruta' => "/administrador/exportacion?ver={$x->cosecha_id}",
             ]);
+
+        // Lo que recibio no es lo que se mando: faltan sacos o el precinto llego mal
+        $noCoinciden = Exportacion::where('recibido_el', '>=', now()->subDays(14))
+            ->where(fn ($q) => $q->whereColumn('sacos_recibidos', '!=', 'sacos')->orWhere('precinto_llegada', 'mal'))
+            ->with('cosecha:id,codigo_trazabilidad')
+            ->orderByDesc('recibido_el')
+            ->limit(10)
+            ->get()
+            ->map(fn (Exportacion $x) => [
+                'tipo' => 'entrega_no_coincide',
+                'icono' => 'report_problem',
+                'titulo' => 'La entrega no coincide con lo que se mandó',
+                'texto' => "Lote {$x->cosecha?->codigo_trazabilidad}, {$x->comprador}: " . implode(' y ', $x->noCoincide()) . '.',
+                'fecha' => $this->fecha($x->recibido_el),
+                'ruta' => "/administrador/exportacion?ver={$x->cosecha_id}",
+            ]);
+
+        VigilanteViaje::borrarGpsViejo($this->pasos);
+        $camiones = $this->vigilante->avisos()->map(fn (array $a) => $this->avisoDeCamion($a));
 
         // El chofer mando fotos de la carga y el envio todavia no esta entregado
         $fotosChofer = FotoEntrega::where('subida_por', 'chofer')
@@ -320,7 +347,39 @@ class NotificacionController extends Controller
             ]);
         }
 
-        return $cuentas->concat($contrasenas)->concat($pedidos)->concat($reclamos)->concat($entregas)->concat($fotosChofer)->concat($paraExportar)->concat($copia);
+        return $cuentas->concat($contrasenas)->concat($pedidos)->concat($reclamos)->concat($noCoinciden)->concat($camiones)->concat($entregas)->concat($fotosChofer)->concat($paraExportar)->concat($copia);
+    }
+
+    /** Lo que muestra el GPS de un camion en viaje, contado para la cooperativa. */
+    private function avisoDeCamion(array $a): array
+    {
+        $horas = function (int $h) {
+            $d = intdiv($h, 24);
+
+            return $d >= 2 ? "{$d} días" : "{$h} horas";
+        };
+        $en = $a['lugar'] ? (($a['cerca'] ?? false) ? " cerca de {$a['lugar']}" : " en {$a['lugar']}") : '';
+        [$icono, $titulo, $texto] = match ($a['clave']) {
+            'sin_senal' => ['signal_cellular_connected_no_internet_0_bar', 'El camión lleva ' . $horas($a['horas']) . ' sin señal',
+                "Lo último que se supo es que estaba{$en}. Puede ser una zona sin señal o que el chofer cerró la pantalla: llámalo."],
+            'parado' => ['hotel', 'El camión está parado hace ' . $horas($a['horas']) . $en,
+                'Puede ser un descanso, un bloqueo o una fila. Si te parece raro, llama al chofer.'],
+            'fuera_de_ruta' => ['alt_route', 'El camión se salió de la ruta',
+                "Está a {$a['km']} km del camino calculado" . ($en ? ",{$en}" : '') . '. Puede ser un desvío: confírmalo con el chofer.'],
+            'llego_puerto' => ['anchor', "El camión llegó al {$a['lugar']}",
+                'Lo muestra el GPS del chofer. Agrega el estado para que quede registrado.'],
+            'llego_destino' => ['where_to_vote', "El camión llegó a {$a['lugar']}",
+                'Lo muestra el GPS del chofer. Falta que se confirme la entrega.'],
+        };
+
+        return [
+            'tipo' => "camion_{$a['clave']}",
+            'icono' => $icono,
+            'titulo' => $titulo,
+            'texto' => "Lote {$a['lote']}. {$texto}",
+            'fecha' => $this->fecha($a['desde']),
+            'ruta' => "/administrador/exportacion?ver={$a['cosecha_id']}",
+        ];
     }
 
     private function delComprador(User $usuario): Collection
@@ -390,6 +449,20 @@ class NotificacionController extends Controller
                 ];
             });
 
+        // El GPS del chofer ya esta en el puerto (o en su ciudad). Lo demas que ve
+        // el vigilante (parado, sin señal) lo resuelve la cooperativa.
+        $llegadas = $this->vigilante->avisos($comprador->id)
+            ->filter(fn (array $a) => str_starts_with($a['clave'], 'llego_'))
+            ->map(function (array $a) use ($idioma) {
+                [$titulo, $texto, $ruta] = AvisosComprador::texto('viaje_' . $a['clave'], $idioma, ['lote' => $a['lote'], 'lugar' => $a['lugar']]);
+
+                return [
+                    'tipo' => 'viaje_' . $a['clave'],
+                    'icono' => $a['clave'] === 'llego_puerto' ? 'anchor' : 'where_to_vote',
+                    'titulo' => $titulo, 'texto' => $texto, 'fecha' => $this->fecha($a['desde']), 'ruta' => $ruta,
+                ];
+            });
+
         // Reclamos que la cooperativa respondio
         $reclamos = Reclamo::where('comprador_id', $comprador->id)
             ->where('estado', 'atendido')
@@ -431,7 +504,7 @@ class NotificacionController extends Controller
             })
             ->values();
 
-        return $respuestas->concat($envios)->concat($reclamos)->concat($cafeNuevo);
+        return $respuestas->concat($envios)->concat($llegadas)->concat($reclamos)->concat($cafeNuevo);
     }
 
     /** Fecha con zona (ISO) para ordenar y mostrar en hora de Bolivia */

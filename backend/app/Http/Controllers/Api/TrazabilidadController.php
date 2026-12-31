@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Cosecha;
 use App\Models\Reclamo;
+use App\Services\Viaje\UbicacionPublica;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use OpenApi\Attributes as OA;
@@ -27,7 +28,7 @@ class TrazabilidadController extends Controller
             new OA\Response(response: 404, description: 'No existe un lote con ese código'),
         ]
     )]
-    public function porCodigo(string $codigo)
+    public function porCodigo(string $codigo, UbicacionPublica $publica)
     {
         $cosecha = Cosecha::with([
                 'parcela.productor.certificaciones',
@@ -49,6 +50,8 @@ class TrazabilidadController extends Controller
         // La pagina es publica: el destino y la ruta se muestran, pero no el
         // nombre de la empresa que compra (dato comercial del exportador).
         $cosecha->exportacion?->makeHidden(\App\Models\Exportacion::PRIVADOS);
+        // Mientras viaja, por donde va solo se dice con la ciudad mas cercana
+        $publica->esconderUltimaEtapa($cosecha);
         // El precio al productor solo si el Administrador eligio mostrarlo
         if ($cosecha->exportacion && ! $cosecha->exportacion->mostrar_precio) {
             $cosecha->exportacion->makeHidden(['precio_productor_bs']);

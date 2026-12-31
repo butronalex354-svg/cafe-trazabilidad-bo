@@ -29,21 +29,39 @@
             <q-icon name="directions_boat" color="blue-7" size="18px" />
             Lleva el lote hasta el <b>{{ datos.puerto.nombre }}</b>; de ahí sigue en barco.
           </div>
+          <div v-if="datos.chofer || datos.placa" class="text-body2">
+            <q-icon name="badge" color="brown-7" size="18px" />
+            {{ [datos.chofer, datos.placa ? `placa ${datos.placa}` : ''].filter(Boolean).join(' · ') }}
+          </div>
         </q-card>
 
-        <!-- Ya entregado: no hace falta seguir -->
-        <div v-if="entregado" class="caja-tema rounded-borders q-pa-lg text-center q-mb-md">
+        <!-- Ya dejó la carga: no hace falta seguir -->
+        <div v-if="termino" class="caja-tema rounded-borders q-pa-lg text-center q-mb-md">
           <q-icon name="check_circle" size="48px" color="positive" class="q-mb-sm" />
-          <div class="text-subtitle1 text-brown-9">El lote ya fue entregado</div>
-          <div class="text-caption text-grey-7">Gracias. Ya no hace falta compartir tu ubicación.</div>
+          <div class="text-subtitle1 text-brown-9">{{ entregado ? 'El lote ya fue entregado' : 'Tu viaje con este lote ya terminó' }}</div>
+          <div class="text-caption text-grey-7">Gracias. Ya no se comparte tu ubicación: tu viaje de vuelta no se guarda.</div>
         </div>
+
+        <!-- Antes de empezar: qué se comparte, con quién y hasta cuándo -->
+        <q-card v-else-if="!datos.acepto_el" flat bordered class="caja-tema q-pa-md q-mb-md">
+          <div class="text-subtitle1 text-brown-9 q-mb-sm">Antes de empezar, lee esto</div>
+          <ul class="permiso">
+            <li><q-icon name="my_location" size="22px" color="green-8" /><span><b>Qué se comparte:</b> la ubicación de tu celular, más o menos cada minuto, mientras esta pantalla esté abierta.</span></li>
+            <li><q-icon name="visibility" size="22px" color="brown-7" /><span><b>Quién la ve:</b> el administrador y el comprador de este lote. En la página pública solo sale la ciudad más cercana, nunca tu nombre ni tu placa.</span></li>
+            <li><q-icon name="schedule" size="22px" color="brown-7" /><span><b>Hasta cuándo:</b> solo en este viaje, hasta que dejes el café. Los puntos se borran {{ datos.dias_gps }} días después de la entrega.</span></li>
+            <li><q-icon name="stop_circle" size="22px" color="negative" /><span><b>Tú decides:</b> puedes dejar de compartir cuando quieras con un botón.</span></li>
+          </ul>
+          <q-btn unelevated no-caps size="lg" color="green-8" icon="how_to_reg" label="Acepto y empiezo" class="full-width q-mt-md" :loading="aceptando" @click="aceptar" />
+          <div class="text-caption text-grey-7 q-mt-sm">Si no estás de acuerdo, cierra esta pantalla: no se manda nada. Igual puedes mandar la foto de los sacos aquí abajo.</div>
+          <div v-if="avisoGps" class="text-caption text-negative q-mt-sm" role="alert"><q-icon name="error" size="16px" /> {{ avisoGps }}</div>
+        </q-card>
 
         <!-- Compartir la ubicacion -->
         <q-card v-else flat bordered class="caja-tema q-pa-md q-mb-md">
           <template v-if="!compartiendo">
             <div class="text-body2 q-mb-md">
               Toca el botón y deja esta pantalla abierta durante el viaje. Tu ubicación se manda sola cada minuto;
-              la ven el administrador y el comprador del lote para saber cuándo llega. No necesitas cuenta.
+              solo la ven el administrador y el comprador del lote para saber cuándo llega.
             </div>
             <q-btn unelevated no-caps size="lg" color="green-8" icon="my_location" label="Empezar a compartir mi ubicación" class="full-width" @click="empezar" />
           </template>
@@ -111,6 +129,8 @@
 <script setup>
 // Pantalla del chofer: la abre en su celular con el enlace que le manda el
 // Administrador por WhatsApp (sin cuenta, como el QR del comprador).
+// - Primero le dice que se comparte, con quien y hasta cuando: sin su permiso
+//   no se manda nada (el servidor tampoco lo acepta).
 // - Lee el GPS mientras la pantalla esta abierta y guarda un punto cada
 //   minuto (o antes, si avanzo 300 m).
 // - Los manda al servidor de a varios; sin señal los guarda en el celular
@@ -129,12 +149,16 @@ const token = String(route.params.token || '')
 // Las claves no llevan el enlace completo, solo un pedazo para distinguir envios
 const CLAVE_COLA = `chofer_cola_${token.slice(0, 10)}`
 const CLAVE_ACTIVO = `chofer_activo_${token.slice(0, 10)}`
+const CLAVE_TERMINO = `chofer_termino_${token.slice(0, 10)}`
 const MAX_COLA = 2000
 
 const cargando = ref(true)
 const enlaceRoto = ref(false)
 const datos = ref(null)
 const entregado = computed(() => !!datos.value?.entregado || !!datos.value?.estimacion?.entregado)
+// Ya dejó la carga (entregada, o en el puerto): se deja de compartir
+const terminoAqui = ref(false) // el GPS mostró que ya llegó y se fue
+const termino = computed(() => entregado.value || !!datos.value?.termino || terminoAqui.value)
 
 const compartiendo = ref(false)
 const ultimaLectura = ref(null)
@@ -252,8 +276,12 @@ async function enviar () {
   enviando = true
   const lote = cola.slice(0, 200)
   try {
-    await api.post(`/chofer/${encodeURIComponent(token)}/posiciones`, { posiciones: lote })
+    const { data } = await api.post(`/chofer/${encodeURIComponent(token)}/posiciones`, { posiciones: lote })
     guardarCola(leerCola().slice(lote.length))
+    if (data.termino) {
+      terminar()
+      return
+    }
     const primero = !ultimoEnvio.value
     ultimoEnvio.value = Date.now()
     // La hora de llegada se recalcula con el primer punto y despues cada pocos minutos
@@ -263,14 +291,16 @@ async function enviar () {
     if (estado === 404) {
       enlaceRoto.value = true
       detener()
-    } else if (estado === 422) {
-      if (/entregado/i.test(err.response?.data?.message || '')) {
+    } else if (estado === 409) {
+      if (err.response.data?.termino) terminar()
+      else {
+        // Le mandaron un enlace nuevo: tiene que aceptar otra vez
         detener()
         await cargar()
-      } else {
-        // Puntos que el servidor no acepta: se descartan para no trabar la cola
-        guardarCola(leerCola().slice(lote.length))
       }
+    } else if (estado === 422) {
+      // Puntos que el servidor no acepta: se descartan para no trabar la cola
+      guardarCola(leerCola().slice(lote.length))
     }
     // Sin conexion u otro error: se quedan guardados y se reintenta
   } finally {
@@ -287,6 +317,31 @@ async function mantenerPantalla () {
       bloqueoPantalla.addEventListener('release', () => { bloqueoPantalla = null })
     }
   } catch { /* el navegador no lo permite: igual funciona con la pantalla encendida */ }
+}
+
+// Dejó la carga: se borra lo que quedó sin mandar (ya es su viaje de vuelta)
+function terminar () {
+  guardarCola([])
+  terminoAqui.value = true
+  try { localStorage.setItem(CLAVE_TERMINO, '1') } catch { /* sin almacenamiento */ }
+  detener()
+  cargar()
+}
+
+const aceptando = ref(false)
+async function aceptar () {
+  aceptando.value = true
+  avisoGps.value = ''
+  try {
+    const { data } = await api.post(`/chofer/${encodeURIComponent(token)}/aceptar`)
+    datos.value.acepto_el = data.acepto_el
+    empezar()
+  } catch (err) {
+    if (err.response?.status === 404) enlaceRoto.value = true
+    else avisoGps.value = 'No hay señal. Prueba otra vez cuando vuelva.'
+  } finally {
+    aceptando.value = false
+  }
 }
 
 function empezar () {
@@ -329,6 +384,7 @@ function hace (momento) {
 }
 
 onMounted(async () => {
+  try { terminoAqui.value = localStorage.getItem(CLAVE_TERMINO) === '1' } catch { /* sin almacenamiento */ }
   pendientes.value = leerCola().length
   await cargar()
   window.addEventListener('online', enviar)
@@ -337,7 +393,7 @@ onMounted(async () => {
   // Si estaba compartiendo y se recargo la pagina, sigue solo
   let estabaActivo = false
   try { estabaActivo = localStorage.getItem(CLAVE_ACTIVO) === '1' } catch { /* sin almacenamiento */ }
-  if (datos.value && !entregado.value && estabaActivo) empezar()
+  if (datos.value && !termino.value && datos.value.acepto_el && estabaActivo) empezar()
   else if (pendientes.value) enviar()
 })
 
@@ -375,6 +431,22 @@ onBeforeUnmount(() => {
   max-width: 640px;
   margin: 0 auto;
   padding: 1.25rem;
+}
+.permiso {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.permiso li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  line-height: 1.4;
+}
+.permiso .q-icon {
+  flex: none;
 }
 .estado-vivo {
   display: flex;

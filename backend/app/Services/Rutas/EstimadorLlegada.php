@@ -39,6 +39,7 @@ class EstimadorLlegada
                 'hora' => $this->horaEtapa($etapa),
                 'tipo' => 'etapa',
                 'lugar' => $etapa->lugar,
+                'estado' => $etapa->estado,
             ];
         }
 
@@ -67,8 +68,11 @@ class EstimadorLlegada
     /**
      * Lo que falta hasta el destino y la hora estimada de llegada.
      * null si el lote no tiene destino con punto en el mapa.
+     *
+     * @param  array|null  $posicion  desde donde contar (la pagina publica usa
+     *                                un punto aproximado, no el exacto)
      */
-    public function estimar(Cosecha $cosecha): ?array
+    public function estimar(Cosecha $cosecha, ?array $posicion = null): ?array
     {
         $x = $cosecha->exportacion;
         if (! $x || $x->lat_destino === null) {
@@ -84,14 +88,16 @@ class EstimadorLlegada
             return null;
         }
 
-        $posicion = $this->posicionActual($cosecha);
+        $posicion ??= $this->posicionActual($cosecha);
         if (! $posicion) {
             return null;
         }
 
         $desde = [$posicion['lat'], $posicion['lng']];
         $destino = [(float) $x->lat_destino, (float) $x->lng_destino];
-        $pasoAduana = $envios->contains('estado', 'en_aduana');
+        // Ya cruzo la frontera: lo dijo la cooperativa o el punto ya esta en otro pais
+        $pasoAduana = $envios->contains('estado', 'en_aduana')
+            || ($posicion['tipo'] !== 'origen' && Lugares::fueraDeBolivia($desde[0], $desde[1]));
         $tramos = [];
         $esperas = [];
 
@@ -123,7 +129,7 @@ class EstimadorLlegada
             }
         } else {
             $tramos[] = ['medio' => 'camion'] + $this->rutas->porCarretera($desde, $destino);
-            if (! $pasoAduana && mb_strtolower($x->pais_destino) !== 'bolivia') {
+            if (! $pasoAduana && ! PorTierra::esBolivia($x->pais_destino)) {
                 $esperas[] = ['motivo' => 'frontera', 'horas' => (float) config('rutas.espera_frontera_h')];
             }
         }
@@ -135,12 +141,16 @@ class EstimadorLlegada
         $horasEspera = array_sum(array_column($esperas, 'horas'));
         $total = $manejo + $descansos + $navegacion + $horasEspera;
 
-        // Se cuenta desde ahora, o desde la fecha de la ultima etapa si es posterior
+        // Si todavia no salio se cuenta desde ahora. Si ya viaja, desde la hora en
+        // que se lo vio: un barco que lleva dos semanas en el mar sin noticias no
+        // atrasa su llegada un dia por cada dia que pasa.
         $zona = config('app.zona_local');
         $base = now($zona);
-        if ($posicion['hora'] && $posicion['hora']->greaterThan($base)) {
+        $enViaje = $posicion['hora'] && ($posicion['tipo'] === 'gps' || ($posicion['estado'] ?? null) !== 'listo_transporte');
+        if ($posicion['hora'] && ($enViaje || $posicion['hora']->greaterThan($base))) {
             $base = $posicion['hora']->copy()->setTimezone($zona);
         }
+        $llegada = $base->copy()->addMinutes((int) round($total * 60));
 
         return [
             'entregado' => false,
@@ -162,7 +172,9 @@ class EstimadorLlegada
                 'total' => round($total, 1),
             ],
             'esperas' => $esperas,
-            'llegada_estimada' => $base->copy()->addMinutes((int) round($total * 60))->toIso8601String(),
+            'llegada_estimada' => $llegada->toIso8601String(),
+            // Ya tendria que haber llegado y nadie lo confirmo
+            'vencida' => $llegada->isPast(),
             'aproximada' => collect($tramos)->contains('fuente', 'aproximada'),
         ];
     }
@@ -308,6 +320,33 @@ class EstimadorLlegada
         return Geo::km((float) $ultima->lat, (float) $ultima->lng, $puerto[0], $puerto[1]) <= 30 ? 'barco' : 'camion';
     }
 
+    /** Hasta donde lleva la carga el camion que sale de Bolivia: el puerto o el destino. */
+    public function metaDelCamion(Cosecha $cosecha): ?array
+    {
+        $x = $cosecha->exportacion;
+        if ($x?->medio_transporte === 'barco') {
+            return self::puerto($x);
+        }
+
+        return $x && $x->lat_destino !== null ? [(float) $x->lat_destino, (float) $x->lng_destino] : null;
+    }
+
+    /** Ya se entrego, o la cooperativa ya cargo que el lote esta en el puerto (o en el mar). */
+    public function camionTermino(Cosecha $cosecha): bool
+    {
+        $x = $cosecha->exportacion;
+        if ($cosecha->envios->contains('estado', 'entregado')) {
+            return true;
+        }
+        if ($x?->medio_transporte !== 'barco') {
+            return false;
+        }
+        $puerto = self::puerto($x);
+
+        return $cosecha->envios->contains(fn (Envio $e) => $e->navego()
+            || ($e->lat !== null && Geo::km((float) $e->lat, (float) $e->lng, $puerto[0], $puerto[1]) <= 30));
+    }
+
     /** Puerto de embarque de un envio por barco (Arica si no se eligio). */
     public static function puerto($exportacion): array
     {
@@ -354,7 +393,7 @@ class EstimadorLlegada
      * La etapa solo guarda el dia: se toma la hora en que se cargo si fue
      * ese mismo dia, y si no, el mediodia.
      */
-    private function horaEtapa(Envio $etapa): Carbon
+    public function horaEtapa(Envio $etapa): Carbon
     {
         $zona = config('app.zona_local');
         $dia = Carbon::parse($etapa->fecha->format('Y-m-d'), $zona);

@@ -10,6 +10,10 @@ use App\Models\PosicionEnvio;
 use App\Services\Entrega\FotosDeEntrega;
 use App\Services\Rutas\EstimadorLlegada;
 use App\Services\Rutas\Geo;
+use App\Services\Viaje\PasosViaje;
+use App\Services\Viaje\PlanViaje;
+use App\Services\Viaje\UbicacionPublica;
+use App\Services\Viaje\VigilanteViaje;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Validator;
@@ -20,30 +24,64 @@ use OpenApi\Attributes as OA;
  * Seguimiento del envio en vivo, como en Google Maps:
  * - el chofer abre un enlace en su celular (sin cuenta) y su GPS se manda
  *   solo cada pocos minutos; sin señal los guarda y los manda despues;
- * - el mapa del QR y del Administrador muestran donde esta el camion, el
- *   camino que falta y la hora estimada de llegada.
+ * - el Administrador y el comprador del lote ven donde esta el camion, el
+ *   camino que falta, la llegada estimada y cada paso con su prueba;
+ * - la pagina publica del QR solo dice "cerca de Oruro" (UbicacionPublica).
  */
 class SeguimientoController extends Controller
 {
-    public function __construct(private EstimadorLlegada $estimador)
+    public function __construct(private EstimadorLlegada $estimador, private PlanViaje $plan, private PasosViaje $pasos)
     {
     }
 
     #[OA\Get(
         path: '/trazabilidad/{codigo}/seguimiento',
-        summary: 'Dónde está el lote ahora y cuándo llega (público, sin login)',
+        summary: 'Cerca de qué ciudad está el lote y qué día llega (público, sin login)',
+        description: 'Nunca da el punto exacto ni el recorrido del GPS: se corre al centro de la ciudad más cercana.',
         tags: ['Trazabilidad pública'],
         parameters: [new OA\Parameter(name: 'codigo', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
         responses: [
-            new OA\Response(response: 200, description: '{ recorrido_gps, ultima_posicion_gps, estimacion }'),
+            new OA\Response(response: 200, description: '{ aproximado: true, estimacion, viaje }'),
             new OA\Response(response: 404, description: 'No existe un lote con ese código'),
         ]
     )]
-    public function porCodigo(string $codigo)
+    public function porCodigo(string $codigo, UbicacionPublica $publica)
     {
         $cosecha = Cosecha::with(['parcela', 'exportacion', 'envios'])->where('codigo_trazabilidad', $codigo)->first();
         if (! $cosecha) {
             return response()->json(['message' => 'No se encontró ningún lote con ese código.'], 404);
+        }
+
+        $posicion = $publica->posicion($cosecha);
+        $estimacion = $this->estimador->estimar($cosecha, $posicion);
+        $viaje = $this->viaje($cosecha, $estimacion);
+
+        return response()->json([
+            'aproximado' => true,
+            'recorrido_gps' => [],
+            'ultima_posicion_gps' => null,
+            'estimacion' => $estimacion,
+            'viaje' => $publica->sinHoras($viaje, $posicion),
+        ]);
+    }
+
+    #[OA\Get(
+        path: '/comprador/compras/{id}/seguimiento',
+        summary: 'Dónde está mi compra ahora (punto exacto), cuándo llega y cada paso con su prueba',
+        tags: ['Comprador'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'), description: 'ID del lote')],
+        responses: [new OA\Response(response: 200, description: '{ recorrido_gps, ultima_posicion_gps, estimacion, viaje }'), new OA\Response(response: 404, description: 'No es un lote tuyo')]
+    )]
+    public function porCompra(Request $request, int $id)
+    {
+        $cosecha = Cosecha::with(['parcela', 'exportacion', 'envios', 'fotosEntrega'])
+            ->whereHas('exportacion', fn ($q) => $q->where('comprador_id', $request->user()->comprador?->id ?? 0))
+            ->find($id);
+        if (! $cosecha) {
+            $enIngles = $request->header('X-Idioma') === 'en';
+
+            return response()->json(['message' => $enIngles ? 'That lot is not one of your purchases.' : 'Ese lote no es una compra tuya.'], 404);
         }
 
         return response()->json($this->datos($cosecha));
@@ -55,11 +93,11 @@ class SeguimientoController extends Controller
         tags: ['Administrador'],
         security: [['sanctum' => []]],
         parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
-        responses: [new OA\Response(response: 200, description: '{ recorrido_gps, ultima_posicion_gps, estimacion, medio_sugerido }')]
+        responses: [new OA\Response(response: 200, description: '{ recorrido_gps, ultima_posicion_gps, estimacion, viaje, medio_sugerido }')]
     )]
     public function porLote(int $id)
     {
-        $cosecha = Cosecha::with(['parcela', 'exportacion', 'envios'])->findOrFail($id);
+        $cosecha = Cosecha::with(['parcela', 'exportacion', 'envios', 'fotosEntrega'])->findOrFail($id);
 
         return response()->json($this->datos($cosecha) + ['medio_sugerido' => $this->estimador->medioSugerido($cosecha)]);
     }
@@ -69,6 +107,7 @@ class SeguimientoController extends Controller
         $posiciones = $cosecha->posiciones()->orderBy('registrado_en')->orderBy('id')->get();
         $ultima = $posiciones->last();
         $zona = config('app.zona_local');
+        $estimacion = $this->estimador->estimar($cosecha);
 
         return [
             'recorrido_gps' => Geo::simplificar($posiciones->map(fn ($p) => [$p->lat, $p->lng])->all(), 500),
@@ -79,8 +118,15 @@ class SeguimientoController extends Controller
                 'velocidad_kmh' => $ultima->velocidad_kmh,
                 'hora' => $ultima->registrado_en->copy()->setTimezone($zona)->toIso8601String(),
             ] : null,
-            'estimacion' => $this->estimador->estimar($cosecha),
+            'estimacion' => $estimacion,
+            'viaje' => $this->viaje($cosecha, $estimacion, $posiciones),
         ];
+    }
+
+    private function viaje(Cosecha $cosecha, ?array $estimacion, $posiciones = null): ?array
+    {
+        return $this->pasos->de($cosecha, $this->plan->de($cosecha), $estimacion,
+            $posiciones ?? $cosecha->posiciones()->orderBy('registrado_en')->orderBy('id')->get());
     }
 
     // ---------- Enlace del chofer (lo crea el Administrador) ----------
@@ -104,7 +150,10 @@ class SeguimientoController extends Controller
         }
 
         $token = Str::random(40);
-        $cosecha->exportacion->update(['token_chofer' => $token]);
+        // Enlace nuevo, quizas otro chofer: tiene que aceptar el que lo abra
+        $cosecha->exportacion->update(['token_chofer' => $token, 'chofer_acepto_el' => null]);
+        // La ruta calculada: con ella se sabe si el camion se sale del camino
+        $this->plan->de($cosecha);
 
         Auditoria::registrar($request->user()->id, null, 'enlace_chofer',
             "Creó el enlace para que el chofer comparta su ubicación en el envío del lote {$cosecha->codigo_trazabilidad}.",
@@ -168,6 +217,13 @@ class SeguimientoController extends Controller
 
         return response()->json([
             'codigo' => $cosecha->codigo_trazabilidad,
+            'chofer' => $x->chofer_nombre,
+            'placa' => $x->placa,
+            // Sin su permiso el celular no manda nada
+            'acepto_el' => $x->chofer_acepto_el?->copy()->setTimezone(config('app.zona_local'))->toIso8601String(),
+            'dias_gps' => VigilanteViaje::DIAS_GPS,
+            // Entregado, o la carga ya quedo en el puerto
+            'termino' => $this->estimador->camionTermino($cosecha),
             'destino' => ['ciudad' => $x->ciudad_destino, 'pais' => $x->pais_destino, 'lat' => $x->lat_destino, 'lng' => $x->lng_destino],
             'puerto' => $x->medio_transporte === 'barco' ? ['nombre' => $x->puerto_embarque, 'lat' => $x->lat_puerto, 'lng' => $x->lng_puerto] : null,
             'medio_transporte' => $x->medio_transporte,
@@ -181,6 +237,30 @@ class SeguimientoController extends Controller
             // cuantas fotos de la entrega ya mando (no se le vuelven a mostrar)
             'fotos' => $cosecha->fotosEntrega()->where('subida_por', 'chofer')->count(),
         ]);
+    }
+
+    #[OA\Post(
+        path: '/chofer/{token}/aceptar',
+        summary: 'El chofer acepta compartir su ubicación durante este viaje',
+        tags: ['Trazabilidad pública'],
+        parameters: [new OA\Parameter(name: 'token', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
+        responses: [new OA\Response(response: 200, description: '{ acepto_el }'), new OA\Response(response: 404, description: 'Enlace no válido o desactivado')]
+    )]
+    public function aceptarChofer(string $token)
+    {
+        $cosecha = $this->cosechaDelChofer($token);
+        if (! $cosecha) {
+            return response()->json(['message' => 'Este enlace ya no funciona. Pide uno nuevo al administrador.'], 404);
+        }
+        $x = $cosecha->exportacion;
+        if (! $x->chofer_acepto_el) {
+            $x->update(['chofer_acepto_el' => now()]);
+            Auditoria::registrar(null, null, 'chofer_acepto',
+                'El chofer' . ($x->chofer_nombre ? " {$x->chofer_nombre}" : '') . " aceptó compartir su ubicación en el envío del lote {$cosecha->codigo_trazabilidad}.",
+                ['lote' => $cosecha->codigo_trazabilidad]);
+        }
+
+        return response()->json(['acepto_el' => $x->chofer_acepto_el->copy()->setTimezone(config('app.zona_local'))->toIso8601String()]);
     }
 
     #[OA\Post(
@@ -224,19 +304,23 @@ class SeguimientoController extends Controller
             ]))]
         )),
         responses: [
-            new OA\Response(response: 201, description: '{ guardadas }'),
+            new OA\Response(response: 201, description: '{ guardadas, termino }'),
             new OA\Response(response: 404, description: 'Enlace no válido o desactivado'),
-            new OA\Response(response: 422, description: 'Puntos inválidos o el lote ya se entregó'),
+            new OA\Response(response: 409, description: 'El chofer todavía no aceptó, o el viaje ya terminó (termino: true)'),
+            new OA\Response(response: 422, description: 'Puntos inválidos'),
         ]
     )]
-    public function guardarPosiciones(Request $request, string $token)
+    public function guardarPosiciones(Request $request, string $token, VigilanteViaje $vigilante)
     {
         $cosecha = $this->cosechaDelChofer($token);
         if (! $cosecha) {
             return response()->json(['message' => 'Este enlace ya no funciona. Pide uno nuevo al administrador.'], 404);
         }
-        if ($cosecha->envios->contains('estado', 'entregado')) {
-            return response()->json(['message' => 'Este lote ya fue entregado: no hace falta seguir compartiendo la ubicación.'], 422);
+        if ($this->estimador->camionTermino($cosecha)) {
+            return response()->json(['message' => 'Tu viaje con este lote ya terminó: no hace falta seguir compartiendo la ubicación.', 'termino' => true], 409);
+        }
+        if (! $cosecha->exportacion->chofer_acepto_el) {
+            return response()->json(['message' => 'Primero tienes que aceptar compartir tu ubicación.', 'falta_aceptar' => true], 409);
         }
 
         $validator = Validator::make($request->all(), [
@@ -253,11 +337,23 @@ class SeguimientoController extends Controller
 
         $ahora = now();
         $filas = [];
-        foreach ($request->input('posiciones') as $p) {
+        // Ya dejo la carga y se va: lo que sigue es su viaje de vuelta, no se guarda
+        $meta = $this->estimador->metaDelCamion($cosecha);
+        $llego = $vigilante->yaLlego($cosecha);
+        $termino = false;
+        foreach (collect($request->input('posiciones'))->sortBy(fn ($p) => Carbon::parse($p['registrado_en'])->timestamp) as $p) {
             $hora = Carbon::parse($p['registrado_en'])->setTimezone(config('app.timezone'));
             // Ni del futuro (reloj mal puesto) ni de hace mas de un mes
             if ($hora->greaterThan($ahora->copy()->addMinutes(5)) || $hora->lessThan($ahora->copy()->subDays(30))) {
                 continue;
+            }
+            if ($meta) {
+                $falta = Geo::km((float) $p['lat'], (float) $p['lng'], $meta[0], $meta[1]);
+                $llego = $llego || $falta <= PasosViaje::KM_LLEGO;
+                if ($llego && $falta > 30) {
+                    $termino = true;
+                    break;
+                }
             }
             $filas[] = [
                 'cosecha_id' => $cosecha->id,
@@ -273,7 +369,9 @@ class SeguimientoController extends Controller
             PosicionEnvio::insert($filas);
         }
 
-        return response()->json(['guardadas' => count($filas)], 201);
+        VigilanteViaje::borrarGpsViejo($this->pasos);
+
+        return response()->json(['guardadas' => count($filas), 'termino' => $termino], 201);
     }
 
     private function cosechaDelChofer(string $token): ?Cosecha

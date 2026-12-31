@@ -108,7 +108,8 @@ class VerificacionExportacionTest extends TestCase
         $publica->assertJsonPath('exportacion.pais_destino', 'Alemania')
             ->assertJsonPath('exportacion.lat_destino', 53.5511)
             ->assertJsonPath('envios.0.lugar', 'Puerto de Arica, Chile')
-            ->assertJsonPath('envios.0.lat', -18.4783);
+            // el puerto, que es publico; el punto exacto que marco la cooperativa no sale
+            ->assertJsonPath('envios.0.lat', -18.47382);
         $this->assertArrayNotHasKey('comprador', $publica->json('exportacion'));
     }
 

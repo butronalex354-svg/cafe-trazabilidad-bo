@@ -18,6 +18,11 @@ final class PorTierra
         return $buscado !== '' && in_array($buscado, array_map(self::normalizar(...), config('rutas.paises_por_tierra')), true);
     }
 
+    public static function esBolivia(?string $pais): bool
+    {
+        return self::normalizar($pais) === 'bolivia';
+    }
+
     /** Un punto fuera de Sudamerica: desde Bolivia solo se llega cruzando el mar. */
     public static function alOtroLadoDelMar(float $lat, float $lng): bool
     {

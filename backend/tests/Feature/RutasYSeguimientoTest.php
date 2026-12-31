@@ -201,6 +201,12 @@ class RutasYSeguimientoTest extends TestCase
         $this->getJson('/api/chofer/' . str_repeat('x', 40))->assertStatus(404);
         $this->getJson("/api/chofer/{$token}")->assertStatus(200)->assertJsonPath('destino.ciudad', 'Buenos Aires');
 
+        // Primero tiene que aceptar: sin su permiso no se guarda nada
+        $this->postJson("/api/chofer/{$token}/posiciones", ['posiciones' => [['lat' => -16.6, 'lng' => -68.2, 'registrado_en' => now()->toIso8601String()]]])
+            ->assertStatus(409)->assertJsonPath('falta_aceptar', true);
+        $this->assertSame(0, PosicionEnvio::count());
+        $this->postJson("/api/chofer/{$token}/aceptar")->assertStatus(200);
+
         // Tres puntos por la carretera a Oruro (uno del futuro: se descarta)
         $this->postJson("/api/chofer/{$token}/posiciones", ['posiciones' => [
             ['lat' => -16.60, 'lng' => -68.20, 'precision_m' => 12, 'registrado_en' => now()->subMinutes(30)->toIso8601String()],
@@ -209,7 +215,7 @@ class RutasYSeguimientoTest extends TestCase
         ]])->assertStatus(201)->assertJsonPath('guardadas', 2);
 
         // El seguimiento parte del ultimo GPS
-        $s = $this->getJson("/api/trazabilidad/{$cosecha->codigo_trazabilidad}/seguimiento")->assertStatus(200);
+        $s = $this->actingAs($this->admin, 'sanctum')->getJson("/api/administrador/lotes/{$cosecha->id}/seguimiento")->assertStatus(200);
         $s->assertJsonPath('ultima_posicion_gps.lat', -17.2)->assertJsonPath('estimacion.desde.tipo', 'gps');
         $this->assertCount(2, $s->json('recorrido_gps'));
 

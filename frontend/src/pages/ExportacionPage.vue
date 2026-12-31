@@ -130,6 +130,30 @@
             </div>
             <div v-else class="text-caption text-grey-7 q-mb-md">Este lote se exportó antes de que el sistema guardara el destino.</div>
 
+            <!-- La carga: cuánto va, quién lo lleva y con qué precinto -->
+            <div v-if="c.exportacion" class="seccion q-mb-md">
+              <div class="seccion__titulo">
+                <q-icon name="inventory_2" color="brown-7" size="20px" /> La carga
+                <q-space />
+                <q-btn
+                  v-if="!c.exportacion.recibido_el"
+                  flat dense no-caps color="brown-8" :icon="faltaEnCarga(c).length ? 'edit_note' : 'edit'"
+                  :label="faltaEnCarga(c).length ? 'Completar datos' : 'Cambiar'" @click="abrirDialogoCarga(c)"
+                />
+              </div>
+              <dl class="carga">
+                <div v-for="d in datosCarga(c)" :key="d.nombre" class="carga__dato"><dt>{{ d.nombre }}</dt><dd>{{ d.valor }}</dd></div>
+              </dl>
+              <div v-if="faltaEnCarga(c).length && !c.exportacion.recibido_el" class="text-caption text-grey-8">Falta: {{ faltaEnCarga(c).join(', ') }}.</div>
+              <div v-if="diferencias(c).length" class="llegada llegada--mal q-mt-sm" role="status">
+                <q-icon name="report_problem" size="16px" />
+                <span><b>No coincide con lo que se mandó:</b> {{ diferencias(c).join(' y ') }}.</span>
+              </div>
+              <div v-else-if="revisado(c)" class="llegada llegada--bien q-mt-sm">
+                <q-icon name="fact_check" size="16px" /><span>{{ revisado(c) }}</span>
+              </div>
+            </div>
+
             <!-- Ruta en el mapa y hora estimada de llegada -->
             <MapaRutaEnvio
               :parcela="c.parcela"
@@ -138,8 +162,8 @@
               :etiqueta-estado="etiquetaEstado"
               :formatear-fecha="formatearFecha"
               :url-seguimiento="`/administrador/lotes/${c.id}/seguimiento`"
-              height="340px"
-              class="q-mb-md"
+              height="420px"
+              class="q-mb-lg"
               :key="c.envios.length"
               @seguimiento="d => (seguimientos[c.id] = d)"
             />
@@ -177,9 +201,16 @@
             <div v-if="c.exportacion && ultimoEstado(c) !== 'entregado'" class="seccion q-mt-lg">
               <div class="seccion__titulo"><q-icon name="my_location" color="green-8" size="20px" /> Ubicación en vivo del chofer</div>
               <template v-if="c.exportacion.enlace_chofer_activo">
+                <div class="entrega__estado q-mb-xs">
+                  <q-icon :name="c.exportacion.chofer_acepto_el ? 'how_to_reg' : 'hourglass_empty'" :color="c.exportacion.chofer_acepto_el ? 'green-8' : 'amber-9'" size="18px" />
+                  <span class="text-body2 text-grey-8">
+                    {{ c.exportacion.chofer_acepto_el ? `El chofer aceptó compartir su ubicación (${fechaHoraBolivia(c.exportacion.chofer_acepto_el)}).` : 'El chofer todavía no abrió el enlace o no aceptó compartir su ubicación.' }}
+                  </span>
+                </div>
                 <div class="text-caption text-grey-8 q-mb-sm">
-                  El chofer ya tiene su enlace: mientras lo deje abierto en el celular, su ubicación se ve en el mapa (también en el QR) y la hora de llegada se recalcula.
-                  Si se queda sin señal, el celular guarda los puntos y los manda al volver.
+                  El lugar exacto solo lo ven tú y el comprador del lote; el QR dice nada más «cerca de Oruro», por ejemplo.
+                  Si se queda sin señal, el celular guarda los puntos y los manda al volver. En la campana te avisamos si lleva 2 horas sin señal,
+                  si está parado hace 3 horas, si se sale de la ruta y cuando llega.
                 </div>
                 <div class="row q-gutter-sm">
                   <q-btn outline no-caps color="brown-8" icon="content_copy" label="Copiar enlace" :loading="ocupadoEnlace === c.id" @click="copiarEnlace(c)" />
@@ -189,8 +220,8 @@
               </template>
               <template v-else>
                 <div class="text-caption text-grey-8 q-mb-sm">
-                  Crea un enlace y mándaselo al chofer por WhatsApp. Lo abre en su celular (no necesita cuenta) y toca
-                  "Empezar a compartir mi ubicación".
+                  Crea un enlace y mándaselo al chofer por WhatsApp. Lo abre en su celular (no necesita cuenta), lee qué se comparte y,
+                  si está de acuerdo, toca «Acepto y empiezo».
                 </div>
                 <q-btn unelevated no-caps color="green-8" icon="add_link" label="Crear enlace para el chofer" :loading="ocupadoEnlace === c.id" @click="crearEnlace(c)" />
               </template>
@@ -329,13 +360,11 @@
             label="Puerto de embarque"
             outlined dense bg-color="white"
           />
-          <q-input v-model="formDestino.numero_guia" label="N° de contenedor o guía (opcional)" outlined dense bg-color="white" />
-          <q-input
-            v-model="formDestino.enlace_seguimiento"
-            label="Enlace de seguimiento de la naviera o transportista (opcional)"
-            hint="Ej. la página de rastreo del contenedor. El comprador la verá en el QR."
-            type="url" outlined dense bg-color="white"
-          />
+          <div class="row q-col-gutter-sm">
+            <div class="col-6"><q-input v-model.number="formDestino.kg" type="number" min="0" step="0.01" label="Kilos que se mandan" suffix="kg" outlined dense bg-color="white" /></div>
+            <div class="col-6"><q-input v-model.number="formDestino.sacos" type="number" min="1" step="1" label="Sacos (opcional)" outlined dense bg-color="white" /></div>
+          </div>
+          <div class="text-caption text-grey-7">El chofer, la placa, el precinto y el contenedor se completan después, en «La carga» del lote.</div>
           <q-input
             v-model.number="formDestino.precio_productor_bs"
             type="number" min="0" step="0.01"
@@ -353,6 +382,41 @@
         <q-card-actions align="right">
           <q-btn flat label="Cancelar" color="grey-8" no-caps v-close-popup />
           <q-btn unelevated color="brown-8" icon="task_alt" label="Autorizar" no-caps :loading="autorizando" @click="autorizar" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- La carga: se completa cuando ya se sabe quién la lleva -->
+    <q-dialog v-model="dlgCarga">
+      <q-card class="caja-tema" style="width: 100%; max-width: 520px">
+        <q-card-section>
+          <div class="text-h6 text-brown-9">La carga</div>
+          <div class="text-caption text-grey-7">Lote {{ loteCarga?.codigo_trazabilidad }}. Llena lo que ya sepas; lo demás lo puedes agregar después.</div>
+        </q-card-section>
+        <q-card-section class="form-carga">
+          <div class="form-carga__par">
+            <q-input v-model.number="formCarga.kg" type="number" min="0" step="0.01" label="Kilos" suffix="kg" outlined dense bg-color="white" />
+            <q-input v-model.number="formCarga.sacos" type="number" min="1" step="1" label="Sacos" outlined dense bg-color="white" />
+          </div>
+          <q-input v-model="formCarga.transportista" label="Empresa de transporte" maxlength="120" outlined dense bg-color="white" />
+          <div class="form-carga__par">
+            <q-input v-model="formCarga.chofer_nombre" label="Nombre del chofer" maxlength="120" outlined dense bg-color="white" />
+            <q-input v-model="formCarga.placa" label="Placa del camión" maxlength="20" outlined dense bg-color="white" />
+          </div>
+          <q-input
+            v-model="formCarga.precinto" label="Número de precinto" maxlength="60" outlined dense bg-color="white"
+            hint="El sello numerado con el que se cierra el camión o el contenedor. Al recibirlo, el comprador dice si llegó igual."
+          />
+          <q-input v-model="formCarga.numero_guia" label="N° de contenedor o guía" maxlength="80" outlined dense bg-color="white" />
+          <q-input v-model="formCarga.enlace_seguimiento" label="Enlace de seguimiento de la naviera" type="url" outlined dense bg-color="white" hint="La página de rastreo del contenedor (https://…)" />
+          <div class="text-caption text-grey-8">
+            <q-icon name="lock" size="14px" /> El chofer, la placa, la empresa y el precinto solo los ven tú y el comprador. En el QR no salen.
+          </div>
+          <div v-if="errorCarga" class="text-negative text-caption" role="alert">{{ errorCarga }}</div>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Cancelar" color="grey-8" no-caps v-close-popup />
+          <q-btn unelevated color="brown-8" icon="save" label="Guardar" no-caps :loading="guardandoCarga" @click="guardarCarga" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -588,7 +652,9 @@ function abrirDialogoAutorizar (c, compradorId = null) {
   loteAutorizar.value = c
   formDestino.value = {
     pais_destino: '', ciudad_destino: '', comprador: '', comprador_id: null, medio_transporte: 'barco', puerto_embarque: 'arica',
-    numero_guia: '', enlace_seguimiento: '', precio_productor_bs: null, mostrar_precio: true
+    // Si no se cambia, va todo lo que queda en el inventario
+    kg: Number(c.inventario?.cantidad_disponible ?? c.cantidad) || null, sacos: null,
+    precio_productor_bs: null, mostrar_precio: true
   }
   dlgAutorizar.value = true
   // Quién pidió este lote (para marcarlo en la lista de compradores)
@@ -700,8 +766,8 @@ async function autorizar () {
       ...f,
       comprador_id: f.comprador_id || null,
       puerto_embarque: f.medio_transporte === 'barco' ? f.puerto_embarque : null,
-      numero_guia: f.numero_guia || null,
-      enlace_seguimiento: f.enlace_seguimiento || null,
+      kg: f.kg || null,
+      sacos: f.sacos || null,
       precio_productor_bs: tienePrecio ? f.precio_productor_bs : null,
       mostrar_precio: tienePrecio ? f.mostrar_precio : true,
       ...punto
@@ -716,6 +782,69 @@ async function autorizar () {
     $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo autorizar la exportación.' })
   } finally {
     autorizando.value = false
+  }
+}
+
+// ---------- La carga ----------
+const kilos = kg => `${Number(kg).toLocaleString('es-BO')} kg`
+function datosCarga (c) {
+  const x = c.exportacion
+  return [
+    ['Cuánto va', [x.kg || c.cantidad ? kilos(x.kg || c.cantidad) : '', x.sacos ? (x.sacos === 1 ? '1 saco' : `${x.sacos} sacos`) : ''].filter(Boolean).join(' · ')],
+    ['Chofer', x.chofer_nombre],
+    ['Placa', x.placa],
+    ['Empresa', x.transportista],
+    ['Precinto', x.precinto],
+    ['Contenedor', x.numero_guia]
+  ].filter(([, valor]) => valor).map(([nombre, valor]) => ({ nombre, valor }))
+}
+function faltaEnCarga (c) {
+  const x = c.exportacion
+  return [['sacos', x.sacos], ['chofer', x.chofer_nombre], ['placa', x.placa], ['precinto', x.precinto]].filter(([, v]) => !v).map(([n]) => n)
+}
+// Lo que el comprador recibió contra lo que salió (igual que Exportacion::noCoincide en el servidor)
+function diferencias (c) {
+  const x = c.exportacion
+  const conto = x.sacos_recibidos !== null && x.sacos_recibidos !== undefined
+  return [
+    x.sacos && conto && x.sacos_recibidos !== x.sacos ? `salieron ${x.sacos} sacos y le llegaron ${x.sacos_recibidos}` : '',
+    x.precinto_llegada === 'mal' ? 'el precinto llegó roto o con otro número' : ''
+  ].filter(Boolean)
+}
+function revisado (c) {
+  const x = c.exportacion
+  const partes = [
+    x.sacos && x.sacos_recibidos === x.sacos ? `contó los ${x.sacos} sacos` : '',
+    x.precinto_llegada === 'ok' ? 'el precinto llegó con el mismo número y sin romper' : ''
+  ].filter(Boolean)
+  return partes.length ? `El comprador lo revisó: ${partes.join(' y ')}.` : ''
+}
+
+const CAMPOS_CARGA = ['kg', 'sacos', 'transportista', 'chofer_nombre', 'placa', 'precinto', 'numero_guia', 'enlace_seguimiento']
+const dlgCarga = ref(false)
+const loteCarga = ref(null)
+const formCarga = ref({})
+const guardandoCarga = ref(false)
+const errorCarga = ref('')
+function abrirDialogoCarga (c) {
+  loteCarga.value = c
+  formCarga.value = Object.fromEntries(CAMPOS_CARGA.map(k => [k, c.exportacion[k] ?? '']))
+  if (!formCarga.value.kg) formCarga.value.kg = Number(c.cantidad) || ''
+  errorCarga.value = ''
+  dlgCarga.value = true
+}
+async function guardarCarga () {
+  guardandoCarga.value = true
+  errorCarga.value = ''
+  try {
+    const datos = Object.fromEntries(CAMPOS_CARGA.map(k => [k, formCarga.value[k] === '' ? null : formCarga.value[k]]))
+    const { message } = await admin.guardarCarga(loteCarga.value.id, datos)
+    $q.notify({ type: 'positive', message })
+    dlgCarga.value = false
+  } catch (err) {
+    errorCarga.value = err.response?.data?.message || 'No se pudo guardar. Revisa tu conexión.'
+  } finally {
+    guardandoCarga.value = false
   }
 }
 
@@ -966,7 +1095,7 @@ async function enviarWhatsapp (c) {
   try {
     const token = await tokenDe(c)
     if (!token) throw new Error()
-    const texto = `Hola, para el envío del lote ${c.codigo_trazabilidad} abre este enlace en tu celular y toca "Empezar a compartir mi ubicación". Déjalo abierto durante el viaje. Al entregar el café, desde ahí mismo mandas la foto de los sacos: ${urlChofer(token)}`
+    const texto = `Hola, para el envío del lote ${c.codigo_trazabilidad} abre este enlace en tu celular, lee lo que se comparte y toca "Acepto y empiezo". Déjalo abierto durante el viaje. Al entregar el café, desde ahí mismo mandas la foto de los sacos: ${urlChofer(token)}`
     const url = `https://wa.me/?text=${encodeURIComponent(texto)}`
     if (ventana) {
       ventana.opener = null
@@ -1132,6 +1261,27 @@ onMounted(async () => {
 .entrega__estado .q-icon {
   margin-top: 1px;
 }
+.carga {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 6px 0 4px;
+}
+.carga__dato dt {
+  font-size: 0.75rem;
+  color: #6d4c41;
+}
+.carga__dato dd {
+  margin: 0;
+  font-weight: 600;
+  color: #3e2723;
+}
+html[data-tema="oscuro"] .carga__dato dt {
+  color: #cabfae;
+}
+html[data-tema="oscuro"] .carga__dato dd {
+  color: #f3e9dc;
+}
 .enlace-pedidos {
   text-decoration: none;
 }
@@ -1182,5 +1332,14 @@ html[data-tema="oscuro"] .llegada--bien {
 html[data-tema="oscuro"] .llegada--mal {
   background: rgba(239, 83, 80, 0.16);
   color: #ef9a9a;
+}
+.form-carga {
+  display: grid;
+  gap: 12px;
+}
+.form-carga__par {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 </style>

@@ -31,7 +31,13 @@
             <b>{{ [l.exportacion?.ciudad_destino, l.exportacion?.pais_destino].filter(Boolean).join(', ') }}</b>
             <template v-if="l.exportacion?.puerto_embarque"> · {{ t.salePor }} {{ l.exportacion.puerto_embarque }}</template>
           </div>
-          <div v-if="l.exportacion?.numero_guia" class="text-caption text-grey-7">{{ t.contenedor }}: {{ l.exportacion.numero_guia }}</div>
+          <!-- Cuánto viene, quién lo lleva y cómo va cerrado -->
+          <div class="carga q-mt-sm">
+            <span v-if="cuanto(l)" class="carga__dato carga__dato--fuerte"><q-icon name="inventory_2" size="16px" />{{ cuanto(l) }}</span>
+            <span v-if="quienLleva(l)" class="carga__dato"><q-icon name="badge" size="16px" />{{ t.loLleva }}: {{ quienLleva(l) }}</span>
+            <span v-if="l.exportacion?.precinto" class="carga__dato"><q-icon name="lock" size="16px" />{{ t.precinto }}: {{ l.exportacion.precinto }}</span>
+            <span v-if="l.exportacion?.numero_guia" class="carga__dato"><q-icon name="view_in_ar" size="16px" />{{ t.contenedor }}: {{ l.exportacion.numero_guia }}</span>
+          </div>
         </div>
         <div class="col-12 col-sm-auto row q-gutter-sm items-start">
           <q-btn v-if="l.exportacion?.enlace_seguimiento" outline no-caps color="brown-8" icon="open_in_new" :label="t.naviera" :href="l.exportacion.enlace_seguimiento" target="_blank" rel="noopener" />
@@ -61,6 +67,9 @@
               <template v-if="l.exportacion.puntaje_comprador !== null">{{ t.tuPuntaje(num(l.exportacion.puntaje_comprador, 2)) }}</template>
               <template v-if="l.exportacion.comentario_comprador"><template v-if="l.exportacion.puntaje_comprador !== null"> · </template>"{{ l.exportacion.comentario_comprador }}"</template>
             </div>
+            <div v-if="contado(l)" class="text-caption" :class="noCoincide(l) ? 'no-coincide' : 'text-grey-8'">
+              <q-icon v-if="noCoincide(l)" name="report_problem" size="15px" /> {{ contado(l) }}
+            </div>
           </div>
           <div class="row items-center">
             <q-btn flat no-caps color="brown-8" icon="edit" :label="misFotos(l) < MAX_FOTOS ? t.cambiarFotos : t.cambiar" @click="abrirRecibido(l)" />
@@ -84,15 +93,19 @@
             :exportacion="l.exportacion"
             :etiqueta-estado="e => t.envios[e]?.nombre || e"
             :formatear-fecha="f => fechaIdioma(f)"
-            :url-seguimiento="`/trazabilidad/${encodeURIComponent(l.codigo_trazabilidad)}/seguimiento`"
+            :url-seguimiento="`/comprador/compras/${l.id}/seguimiento`"
             :idioma="idioma"
-            height="320px"
+            :mostrar-pasos="false"
+            quien="comprador"
+            height="400px"
+            @seguimiento="d => (viajes[l.id] = d.viaje)"
           />
         </div>
 
         <div class="col-12 col-md-5">
-          <div class="text-subtitle2 text-brown-8 q-mb-xs">{{ t.suViaje }}</div>
-          <q-timeline v-if="l.envios?.length" color="brown-7" class="q-mt-none">
+          <PasosViaje v-if="viajes[l.id]" :viaje="viajes[l.id]" :exportacion="l.exportacion" :idioma="idioma" quien="comprador" class="q-mb-md" />
+          <q-expansion-item v-if="l.envios?.length" dense dense-toggle icon="edit_note" :label="t.registro(l.envios.length)" header-class="registro__titulo" class="registro">
+          <q-timeline color="brown-7" class="q-mt-none">
             <q-timeline-entry
               v-for="e in l.envios"
               :key="e.id"
@@ -112,7 +125,8 @@
               <div v-if="e.nota" class="text-body2">{{ e.nota }}</div>
             </q-timeline-entry>
           </q-timeline>
-          <div v-else class="text-body2 text-grey-7 q-mb-md">{{ t.sinViaje }}</div>
+          </q-expansion-item>
+          <div v-else-if="!viajes[l.id]" class="text-body2 text-grey-7 q-mb-md">{{ t.sinViaje }}</div>
 
           <div class="text-subtitle2 text-brown-8 q-mt-md q-mb-xs">{{ t.documentos }}</div>
           <q-list dense separator class="rounded-borders">
@@ -195,6 +209,23 @@
             :label="t.queDia"
             class="q-mb-md"
           />
+          <!-- ¿Llegó lo mismo que salió? -->
+          <q-input
+            v-model.number="dlgRecibido.sacos"
+            type="number" min="0" step="1" inputmode="numeric" outlined dense
+            :label="t.sacosLabel"
+            :hint="loteRecibido?.exportacion?.sacos ? t.sacosSalieron(loteRecibido.exportacion.sacos) : undefined"
+            class="q-mb-md"
+          />
+          <div v-if="faltanSacos" class="aviso-diferencia q-mb-md" role="status">
+            <q-icon name="report_problem" size="18px" /> {{ t.sacosDistintos(loteRecibido.exportacion.sacos, Number(dlgRecibido.sacos)) }}
+          </div>
+          <div v-if="loteRecibido?.exportacion?.precinto" class="q-mb-md">
+            <div class="text-body2 text-brown-9">{{ t.precintoPregunta(loteRecibido.exportacion.precinto) }}</div>
+            <div class="column q-gutter-xs">
+              <q-radio v-for="o in ['ok', 'mal', 'no_vi']" :key="o" v-model="dlgRecibido.precinto" :val="o" dense :color="o === 'mal' ? 'orange-9' : 'green-8'" :label="t.precintoOpciones[o]" />
+            </div>
+          </div>
           <div class="text-body2 text-brown-9 q-mb-xs">{{ t.fotosLabel }}</div>
           <ElegirFotos v-model="dlgRecibido.fotos" :ya="misFotos(loteRecibido)" :ocupado="dlgRecibido.guardando" :idioma="idioma" class="q-mb-md" />
           <q-input v-model.number="dlgRecibido.puntaje" type="number" min="0" max="100" step="0.25" outlined dense :label="t.puntajeLabel" :hint="t.puntajeHint" class="q-mb-md" />
@@ -255,6 +286,7 @@ import { useCompradorStore } from '@/stores/comprador'
 import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
 import ElegirFotos from '@/components/ElegirFotos.vue'
 import FotosEntrega from '@/components/FotosEntrega.vue'
+import PasosViaje from '@/components/PasosViaje.vue'
 import { formatoNumero, lugarParcela } from '@/utils/cafe'
 import { mensajeDeError } from '@/utils/descargas'
 import { idioma, localeIdioma, useTextos, fechaIdioma } from '@/utils/idioma'
@@ -280,6 +312,13 @@ const t = useTextos({
     a: 'a',
     salePor: 'sale por',
     contenedor: 'Contenedor',
+    loLleva: 'Lo lleva',
+    placa: p => `placa ${p}`,
+    precinto: 'Precinto',
+    sacos: n => n === 1 ? '1 saco' : `${n} sacos`,
+    llegaronSacos: (llegaron, salieron) => salieron ? `Contaste ${llegaron} de ${salieron} sacos` : `Contaste ${llegaron} sacos`,
+    precintoLlego: { ok: 'el precinto llegó bien', mal: 'el precinto llegó roto o con otro número', no_vi: 'no revisaste el precinto' },
+    registro: n => n === 1 ? 'Lo que registró la cooperativa (1)' : `Lo que registró la cooperativa (${n})`,
     naviera: 'Naviera',
     verHistoria: 'Ver su historia',
     autorizada: 'Exportación autorizada',
@@ -299,7 +338,6 @@ const t = useTextos({
     deshacerSi: 'Sí, todavía no llegó',
     fotos: 'Fotos de la entrega',
     loConfirmaste: 'Lo confirmaste tú',
-    suViaje: 'Su viaje',
     porMar: 'Por mar',
     porCarretera: 'Por carretera',
     sinViaje: 'La exportación ya está autorizada. Cuando el camión salga, aquí ves cada paso.',
@@ -332,6 +370,12 @@ const t = useTextos({
     recibidoTitulo: '¿Cómo te llegó el café?',
     queDia: '¿Qué día llegó?',
     faltaDia: 'Pon el día en que llegó.',
+    sacosLabel: '¿Cuántos sacos llegaron? (opcional)',
+    sacosSalieron: n => `Salieron ${n === 1 ? '1 saco' : `${n} sacos`}`,
+    sacosDistintos: (salieron, llegaron) => `Salieron ${salieron} y contaste ${llegaron}: le avisamos a la cooperativa.`,
+    sacosMal: 'Los sacos tienen que ser un número entero.',
+    precintoPregunta: n => `Salió cerrado con el precinto ${n}. ¿Llegó igual?`,
+    precintoOpciones: { ok: 'Sí, el mismo número y sin romper', mal: 'No, está roto o tiene otro número', no_vi: 'No lo revisé' },
     fotosLabel: 'Fotos de los sacos (opcional)',
     pasaSolo: 'Al guardar, el envío pasa a Entregado y le avisamos a la cooperativa.',
     guardando: 'Guardando…',
@@ -372,6 +416,13 @@ const t = useTextos({
     a: 'to',
     salePor: 'ships from',
     contenedor: 'Container',
+    loLleva: 'Carried by',
+    placa: p => `plate ${p}`,
+    precinto: 'Seal',
+    sacos: n => n === 1 ? '1 bag' : `${n} bags`,
+    llegaronSacos: (llegaron, salieron) => salieron ? `You counted ${llegaron} of ${salieron} bags` : `You counted ${llegaron} bags`,
+    precintoLlego: { ok: 'the seal arrived intact', mal: 'the seal arrived broken or with another number', no_vi: 'you did not check the seal' },
+    registro: n => `What the cooperative recorded (${n})`,
     naviera: 'Shipping line',
     verHistoria: 'See its story',
     autorizada: 'Export authorized',
@@ -391,7 +442,6 @@ const t = useTextos({
     deshacerSi: 'Yes, it has not arrived',
     fotos: 'Delivery photos',
     loConfirmaste: 'Confirmed by you',
-    suViaje: 'Its journey',
     porMar: 'By sea',
     porCarretera: 'By road',
     sinViaje: 'The export is authorized. When the truck leaves, you will see each step here.',
@@ -424,6 +474,12 @@ const t = useTextos({
     recibidoTitulo: 'How did the coffee arrive?',
     queDia: 'What day did it arrive?',
     faltaDia: 'Enter the day it arrived.',
+    sacosLabel: 'How many bags arrived? (optional)',
+    sacosSalieron: n => `${n === 1 ? '1 bag was' : `${n} bags were`} shipped`,
+    sacosDistintos: (salieron, llegaron) => `${salieron} were shipped and you counted ${llegaron}: we will tell the cooperative.`,
+    sacosMal: 'Bags must be a whole number.',
+    precintoPregunta: n => `It left closed with seal ${n}. Did it arrive the same?`,
+    precintoOpciones: { ok: 'Yes, same number and unbroken', mal: 'No, it is broken or has another number', no_vi: 'I did not check it' },
     fotosLabel: 'Photos of the bags (optional)',
     pasaSolo: 'When you save, the shipment changes to Delivered and we let the cooperative know.',
     guardando: 'Saving…',
@@ -472,6 +528,30 @@ function estado (l) {
   return { ...(ESTILO_ENVIO[ultimo.estado] || { color: 'grey-6', icono: 'local_shipping' }), nombre: t.value.envios[ultimo.estado]?.nombre || ultimo.estado }
 }
 
+// ---------- La carga: cuánto viene, quién lo lleva y si llegó lo mismo ----------
+const viajes = reactive({}) // id del lote → pasos y situación (los trae el mapa)
+function cuanto (l) {
+  const x = l.exportacion || {}
+  const kg = x.kg ?? l.cantidad
+  return [kg ? `${num(kg, 2)} kg` : '', x.sacos ? t.value.sacos(x.sacos) : ''].filter(Boolean).join(' · ')
+}
+function quienLleva (l) {
+  const x = l.exportacion || {}
+  return [x.chofer_nombre, x.placa ? t.value.placa(x.placa) : '', x.transportista].filter(Boolean).join(' · ')
+}
+function noCoincide (l) {
+  const x = l.exportacion || {}
+  return x.precinto_llegada === 'mal' || (!!x.sacos && x.sacos_recibidos !== null && x.sacos_recibidos !== undefined && x.sacos_recibidos !== x.sacos)
+}
+function contado (l) {
+  const x = l.exportacion || {}
+  const partes = [
+    x.sacos_recibidos !== null && x.sacos_recibidos !== undefined ? t.value.llegaronSacos(x.sacos_recibidos, x.sacos) : '',
+    x.precinto_llegada ? t.value.precintoLlego[x.precinto_llegada] : ''
+  ].filter(Boolean).join(' · ')
+  return partes.charAt(0).toUpperCase() + partes.slice(1)
+}
+
 const bajando = ref(null)
 async function bajar (l, d) {
   bajando.value = d.id
@@ -496,9 +576,14 @@ async function bajarParcela (l) {
   }
 }
 
-const dlgRecibido = reactive({ abierto: false, lote: null, llegada: 'bien', pideFecha: true, fecha: '', fotos: [], puntaje: null, comentario: '', error: '', avance: '', guardando: false })
+const dlgRecibido = reactive({ abierto: false, lote: null, llegada: 'bien', pideFecha: true, fecha: '', sacos: null, precinto: null, fotos: [], puntaje: null, comentario: '', error: '', avance: '', guardando: false })
 // El mismo lote, pero como está ahora en la lista (se pone al día sola)
 const loteRecibido = computed(() => comprador.compras.find(l => l.id === dlgRecibido.lote?.id) || dlgRecibido.lote)
+const pusoSacos = computed(() => dlgRecibido.sacos !== null && dlgRecibido.sacos !== '')
+const faltanSacos = computed(() => {
+  const salieron = loteRecibido.value?.exportacion?.sacos
+  return !!salieron && pusoSacos.value && Number(dlgRecibido.sacos) !== salieron
+})
 const misFotos = l => (l?.fotos_entrega || []).filter(f => f.subida_por === 'comprador').length
 
 function abrirRecibido (l) {
@@ -511,6 +596,8 @@ function abrirRecibido (l) {
     // Si la cooperativa ya puso el día de la entrega, no se vuelve a preguntar
     pideFecha: !entrega || entrega.origen === 'comprador',
     fecha: entrega?.fecha?.slice(0, 10) || hoyISO(),
+    sacos: x.sacos_recibidos ?? null,
+    precinto: x.precinto_llegada ?? null,
     fotos: [],
     avance: '',
     puntaje: x.puntaje_comprador ?? null,
@@ -524,6 +611,10 @@ async function guardarRecibido () {
   const pt = dlgRecibido.puntaje
   if (pt !== null && pt !== '' && (Number(pt) < 0 || Number(pt) > 100)) {
     dlgRecibido.error = t.value.puntajeMal
+    return
+  }
+  if (pusoSacos.value && (!Number.isInteger(Number(dlgRecibido.sacos)) || Number(dlgRecibido.sacos) < 0)) {
+    dlgRecibido.error = t.value.sacosMal
     return
   }
   if (dlgRecibido.llegada === 'con_problemas' && !dlgRecibido.comentario.trim()) {
@@ -541,6 +632,8 @@ async function guardarRecibido () {
     const data = await comprador.recibido(id, {
       llegada: dlgRecibido.llegada,
       fecha: dlgRecibido.pideFecha ? dlgRecibido.fecha : null,
+      sacos_recibidos: pusoSacos.value ? Number(dlgRecibido.sacos) : null,
+      precinto_llegada: dlgRecibido.precinto,
       puntaje: pt === '' ? null : pt,
       comentario: dlgRecibido.comentario.trim()
     })
@@ -622,6 +715,62 @@ alCambiarDatos(() => comprador.cargarCompras())
 <style scoped>
 .compra {
   border-radius: 16px;
+}
+.carga {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.carga__dato {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 3px 10px;
+  border: 1px solid rgba(138, 90, 30, 0.3);
+  border-radius: 999px;
+  font-size: 0.82rem;
+  color: #4e342e;
+}
+.carga__dato--fuerte {
+  background: rgba(224, 168, 74, 0.2);
+  font-weight: 700;
+}
+.no-coincide {
+  color: #b23c00;
+  font-weight: 600;
+}
+.aviso-diferencia {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #ffe0cc;
+  color: #a33200;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.registro {
+  border: 1px solid rgba(138, 90, 30, 0.25);
+  border-radius: 12px;
+}
+.registro :deep(.registro__titulo) {
+  border-radius: 12px;
+  color: #5d4037;
+}
+.registro .q-timeline {
+  padding: 0 14px;
+}
+html[data-tema="oscuro"] .carga__dato {
+  border-color: rgba(224, 168, 74, 0.35);
+  color: #e9dcc6;
+}
+html[data-tema="oscuro"] .no-coincide {
+  color: #ffab91;
+}
+html[data-tema="oscuro"] .aviso-diferencia {
+  background: rgba(255, 112, 67, 0.22);
+  color: #ffccbc;
+}
+html[data-tema="oscuro"] .registro :deep(.registro__titulo) {
+  color: #e9dcc6;
 }
 .llegada {
   display: flex;

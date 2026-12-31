@@ -123,7 +123,8 @@ class AuditoriaLegible
         'procesamiento' => ['etapaprocesamiento', 'controlcalidad'],
         'verificacion' => ['verificacion'],
         'exportacion' => ['autorizar_exportacion', 'corregir_transporte', 'agregar_estado_envio', 'atender_reclamo', 'enlace_chofer', 'quitar_enlace_chofer',
-            'subir_documento', 'eliminar_documento', 'cafe_recibido', 'deshacer_recibido', 'foto_entrega', 'eliminar_foto_entrega'],
+            'subir_documento', 'eliminar_documento', 'cafe_recibido', 'deshacer_recibido', 'foto_entrega', 'eliminar_foto_entrega',
+            'datos_carga', 'chofer_acepto'],
         'compras' => ['pedir_lote', 'cancelar_pedido', 'responder_pedido', 'cerrar_pedido', 'asignar_comprador'],
         'respaldos' => ['descargar_respaldo'],
     ];
