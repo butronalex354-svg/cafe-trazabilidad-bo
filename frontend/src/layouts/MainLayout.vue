@@ -505,6 +505,8 @@ const COLORES_NOTIFICACION = {
   cafe_nuevo: 'amber-9',
   interes_comprador: 'teal-7',
   cafe_recibido: 'green-7',
+  entrega_confirmada: 'green-8',
+  foto_chofer: 'brown-6',
   envio_listo_transporte: 'grey-7',
   envio_en_transito: 'blue-7',
   envio_en_aduana: 'orange-8',

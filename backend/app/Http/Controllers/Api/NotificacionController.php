@@ -9,6 +9,7 @@ use App\Models\AvisoCafeLote;
 use App\Models\Cosecha;
 use App\Models\Envio;
 use App\Models\Exportacion;
+use App\Models\FotoEntrega;
 use App\Models\PedidoCompra;
 use App\Models\Reclamo;
 use App\Models\SolicitudPassword;
@@ -29,8 +30,9 @@ use OpenApi\Attributes as OA;
  *    compradores que se interesaron y cómo les llegó su café.
  *  - Verificador: lotes que esperan su revisión.
  *  - Administrador: cuentas por aprobar, pedidos de contraseña nueva,
- *    pedidos de compradores, reclamos, lotes listos para exportar y la
- *    copia de seguridad atrasada.
+ *    pedidos de compradores, reclamos, entregas que confirmo el comprador,
+ *    fotos que mando el chofer, lotes listos para exportar y la copia de
+ *    seguridad atrasada.
  *  - Comprador (en su idioma): respuestas y ofertas, muestras, como va el
  *    envio de lo que compro, reclamos respondidos y cafe nuevo como el que busca.
  */
@@ -267,6 +269,41 @@ class NotificacionController extends Controller
                 'ruta' => '/administrador/exportacion',
             ]);
 
+        // El comprador confirmo que le llego (si llego con problemas, ya esta el reclamo)
+        $entregas = Exportacion::where('recibido_el', '>=', now()->subDays(7))
+            ->where('llegada', 'bien')
+            ->with('cosecha:id,codigo_trazabilidad')
+            ->orderByDesc('recibido_el')
+            ->limit(10)
+            ->get()
+            ->map(fn (Exportacion $x) => [
+                'tipo' => 'entrega_confirmada',
+                'icono' => 'where_to_vote',
+                'titulo' => 'El comprador confirmó la entrega',
+                'texto' => "{$x->comprador} dice que el lote {$x->cosecha?->codigo_trazabilidad} le llegó bien" . ($x->ciudad_destino ? " a {$x->ciudad_destino}" : '') . '.',
+                'fecha' => $this->fecha($x->recibido_el),
+                'ruta' => "/administrador/exportacion?ver={$x->cosecha_id}",
+            ]);
+
+        // El chofer mando fotos de la carga y el envio todavia no esta entregado
+        $fotosChofer = FotoEntrega::where('subida_por', 'chofer')
+            ->where('created_at', '>=', now()->subDays(7))
+            ->whereDoesntHave('cosecha.envios', fn ($q) => $q->where('estado', 'entregado'))
+            ->with(['cosecha:id,codigo_trazabilidad', 'cosecha.exportacion:id,cosecha_id,medio_transporte'])
+            ->orderByDesc('id')
+            ->get()
+            ->unique('cosecha_id')
+            ->map(fn (FotoEntrega $f) => [
+                'tipo' => 'foto_chofer',
+                'icono' => 'photo_camera',
+                'titulo' => 'El chofer mandó una foto de la carga',
+                'texto' => "Lote {$f->cosecha?->codigo_trazabilidad}. Mírala y agrega el estado que corresponde"
+                    . ($f->cosecha?->exportacion?->medio_transporte === 'barco' ? ' (por ejemplo, que ya está en el puerto).' : ' (por ejemplo, que ya se entregó).'),
+                'fecha' => $this->fecha($f->created_at),
+                'ruta' => "/administrador/exportacion?ver={$f->cosecha_id}",
+            ])
+            ->values();
+
         // Copia de seguridad: se recomienda una por semana
         $ultimaCopia = Auditoria::where('accion', 'descargar_respaldo')->orderByDesc('created_at')->value('created_at');
         $copia = collect();
@@ -283,7 +320,7 @@ class NotificacionController extends Controller
             ]);
         }
 
-        return $cuentas->concat($contrasenas)->concat($pedidos)->concat($reclamos)->concat($paraExportar)->concat($copia);
+        return $cuentas->concat($contrasenas)->concat($pedidos)->concat($reclamos)->concat($entregas)->concat($fotosChofer)->concat($paraExportar)->concat($copia);
     }
 
     private function delComprador(User $usuario): Collection
@@ -331,6 +368,7 @@ class NotificacionController extends Controller
 
         // Como va el envio de lo que compro (ultimas 2 semanas)
         $envios = Envio::whereHas('cosecha.exportacion', fn ($q) => $q->where('comprador_id', $comprador->id))
+            ->where('confirmado', false) // si el mismo dijo que le llego, no hace falta avisarle
             ->where('created_at', '>=', now()->subDays(14))
             ->with('cosecha:id,codigo_trazabilidad')
             ->orderByDesc('created_at')

@@ -132,6 +132,10 @@
                     <template v-if="l.exportado.comentario"> «{{ l.exportado.comentario }}»</template>
                   </span>
                 </div>
+                <div v-if="l.exportado?.fotos?.length" class="q-mt-sm">
+                  <div class="text-caption text-grey-8 q-mb-xs">Así le llegó tu café:</div>
+                  <FotosEntrega :fotos="l.exportado.fotos" ruta="/productor/fotos-entrega" />
+                </div>
               </q-card-section>
             </q-card>
           </div>
@@ -156,6 +160,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useProduccionStore } from '@/stores/produccion'
 import { aFecha } from '@/utils/fechas'
 import { alCambiarDatos, enSilencio } from '@/utils/enVivo'
+import FotosEntrega from '@/components/FotosEntrega.vue'
 
 const auth = useAuthStore()
 const produccion = useProduccionStore()
@@ -314,5 +319,17 @@ onMounted(async () => {
   border-radius: 12px;
   padding: 32px 16px;
   text-align: center;
+}
+html[data-tema="oscuro"] .llegada {
+  background: rgba(255, 255, 255, 0.06);
+  color: #e0d3bf;
+}
+html[data-tema="oscuro"] .llegada--bien {
+  background: rgba(102, 187, 106, 0.14);
+  color: #a5d6a7;
+}
+html[data-tema="oscuro"] .llegada--mal {
+  background: rgba(239, 83, 80, 0.16);
+  color: #ef9a9a;
 }
 </style>

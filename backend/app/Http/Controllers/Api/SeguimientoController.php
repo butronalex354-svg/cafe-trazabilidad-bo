@@ -7,6 +7,7 @@ use App\Models\Auditoria;
 use App\Models\Cosecha;
 use App\Models\Exportacion;
 use App\Models\PosicionEnvio;
+use App\Services\Entrega\FotosDeEntrega;
 use App\Services\Rutas\EstimadorLlegada;
 use App\Services\Rutas\Geo;
 use Illuminate\Http\Request;
@@ -177,7 +178,34 @@ class SeguimientoController extends Controller
                 'hora' => $ultima->registrado_en->copy()->setTimezone(config('app.zona_local'))->toIso8601String(),
             ] : null,
             'estimacion' => $this->estimador->estimar($cosecha),
+            // cuantas fotos de la entrega ya mando (no se le vuelven a mostrar)
+            'fotos' => $cosecha->fotosEntrega()->where('subida_por', 'chofer')->count(),
         ]);
+    }
+
+    #[OA\Post(
+        path: '/chofer/{token}/fotos',
+        summary: 'El chofer manda una foto de la carga al entregarla (hasta 4)',
+        tags: ['Trazabilidad pública'],
+        parameters: [new OA\Parameter(name: 'token', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\MediaType(mediaType: 'multipart/form-data', schema: new OA\Schema(
+            required: ['foto'],
+            properties: [new OA\Property(property: 'foto', type: 'string', format: 'binary')]
+        ))),
+        responses: [
+            new OA\Response(response: 201, description: 'Foto guardada'),
+            new OA\Response(response: 404, description: 'Enlace no válido o desactivado'),
+            new OA\Response(response: 422, description: 'No es una foto, pesa mucho o ya hay 4'),
+        ]
+    )]
+    public function subirFotoChofer(Request $request, string $token, FotosDeEntrega $fotos)
+    {
+        $cosecha = $this->cosechaDelChofer($token);
+        if (! $cosecha) {
+            return response()->json(['message' => 'Este enlace ya no funciona. Pide uno nuevo al administrador.'], 404);
+        }
+
+        return $fotos->guardar($request, $cosecha, 'chofer');
     }
 
     #[OA\Post(

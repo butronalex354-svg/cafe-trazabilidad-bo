@@ -4,7 +4,6 @@ namespace App\Console\Commands;
 
 use App\Models\Cosecha;
 use App\Models\Envio;
-use App\Services\Rutas\CalculadorRutas;
 use App\Services\Rutas\EstimadorLlegada;
 use App\Services\Rutas\Geo;
 use App\Services\Rutas\RedMaritima;
@@ -22,7 +21,7 @@ class CalcularRutasEnvios extends Command
 
     protected $description = 'Calcula por dónde viajó cada lote entre una etapa del envío y la siguiente';
 
-    public function handle(CalculadorRutas $rutas): int
+    public function handle(EstimadorLlegada $estimador): int
     {
         $lotes = Cosecha::whereHas('envios', fn ($q) => $q->whereNotNull('lat'))
             ->with(['exportacion', 'parcela', 'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id')])
@@ -36,6 +35,7 @@ class CalcularRutasEnvios extends Command
             $anterior = EstimadorLlegada::puntoParcela($lote->parcela);
             $enMar = false;
             $desembarco = false;
+            $navego = false;
             // Destino tierra adentro: el barco llega a la costa y sigue en camion
             $llegada = ($porBarco && $x->lat_destino !== null) ? RedMaritima::puntoEnMar((float) $x->lat_destino, (float) $x->lng_destino) : null;
             $tierraAdentro = $llegada && Geo::km($llegada[0], $llegada[1], (float) $x->lat_destino, (float) $x->lng_destino) > 50;
@@ -43,22 +43,16 @@ class CalcularRutasEnvios extends Command
             foreach ($lote->envios->filter(fn (Envio $e) => $e->lat !== null) as $etapa) {
                 $punto = [(float) $etapa->lat, (float) $etapa->lng];
                 // Si ya tenia su camino calculado, el medio lo eligio el Administrador
-                $medio = $etapa->ruta !== null && $etapa->medio
+                $medio = ($etapa->ruta !== null || $etapa->tramos !== null) && $etapa->medio
                     ? $etapa->medio
                     : (($enMar && ! $desembarco) ? 'barco' : 'camion');
 
-                if ($anterior && ($this->option('todas') || $etapa->ruta === null)) {
-                    $tramo = $rutas->tramo($medio, $anterior, $punto);
-                    $etapa->update([
-                        'medio' => $medio,
-                        'ruta' => $tramo['geometria'],
-                        'distancia_km' => $tramo['km'],
-                        'duracion_h' => $tramo['horas'],
-                        'ruta_fuente' => $tramo['fuente'],
-                    ]);
+                if ($anterior && ($this->option('todas') || ($etapa->ruta === null && $etapa->tramos === null))) {
+                    $etapa->update(Envio::delCamino($estimador->camino($anterior, $punto, $medio, $x, $navego, $enMar && ! $desembarco && $navego)));
                     $calculadas++;
-                    $this->line("✓ {$lote->codigo_trazabilidad} → {$etapa->lugar}: " . ($medio === 'barco' ? 'mar' : 'carretera') . ", {$tramo['km']} km ({$tramo['fuente']})");
+                    $this->line("✓ {$lote->codigo_trazabilidad} → {$etapa->lugar}: " . ($etapa->navego() ? 'mar' : 'carretera') . ", {$etapa->distancia_km} km ({$etapa->ruta_fuente})");
                 }
+                $navego = $navego || $etapa->navego();
 
                 // Llego al puerto de embarque: lo que sigue es por mar
                 if ($porBarco && ! $enMar && Geo::km($punto[0], $punto[1], $puerto[0], $puerto[1]) <= 30) {

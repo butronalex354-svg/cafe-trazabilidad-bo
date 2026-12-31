@@ -45,7 +45,7 @@
           <q-icon :name="entregado(l) ? 'where_to_vote' : 'inventory'" size="26px" :color="entregado(l) ? 'green-8' : 'brown-6'" />
           <div class="col">
             <div class="text-subtitle2 text-brown-9">{{ entregado(l) ? t.llegoTitulo : t.cuandoLlegue }}</div>
-            <div class="text-caption text-grey-8">{{ t.llegoAyuda }}</div>
+            <div class="text-caption text-grey-8">{{ entregado(l) ? t.llegoAyuda : t.cuandoLlegueAyuda }}</div>
           </div>
           <q-btn :unelevated="entregado(l)" :outline="!entregado(l)" no-caps color="green-8" icon="task_alt" :label="t.yaMeLlego" @click="abrirRecibido(l)" />
         </div>
@@ -62,8 +62,16 @@
               <template v-if="l.exportacion.comentario_comprador"><template v-if="l.exportacion.puntaje_comprador !== null"> · </template>"{{ l.exportacion.comentario_comprador }}"</template>
             </div>
           </div>
-          <q-btn flat no-caps color="brown-8" icon="edit" :label="t.cambiar" @click="abrirRecibido(l)" />
+          <div class="row items-center">
+            <q-btn flat no-caps color="brown-8" icon="edit" :label="misFotos(l) < MAX_FOTOS ? t.cambiarFotos : t.cambiar" @click="abrirRecibido(l)" />
+            <q-btn v-if="puedeDeshacer(l)" flat no-caps color="grey-8" icon="undo" :label="t.meEquivoque" :loading="deshaciendo === l.id" @click="deshacer(l)" />
+          </div>
         </div>
+      </q-card-section>
+
+      <q-card-section v-if="l.fotos_entrega?.length" class="q-pt-none">
+        <div class="text-subtitle2 text-brown-8 q-mb-xs">{{ t.fotos }}</div>
+        <FotosEntrega :fotos="l.fotos_entrega" ruta="/comprador/fotos-entrega" yo="comprador" :borrables="['comprador']" :idioma="idioma" @borrada="comprador.cargarCompras()" />
       </q-card-section>
 
       <q-separator />
@@ -94,9 +102,13 @@
               :color="ESTILO_ENVIO[e.estado]?.color || 'grey-6'"
             >
               <div v-if="e.lugar" class="text-body2"><q-icon name="place" size="15px" color="brown-6" /> {{ e.lugar }}</div>
-              <div v-if="e.distancia_km" class="text-caption text-grey-7">
-                {{ e.medio === 'barco' ? t.porMar : t.porCarretera }}: {{ num(e.distancia_km, 0) }} km
+              <div v-for="(tramo, i) in tramosDe(e)" :key="i" class="text-caption text-grey-7">
+                <q-icon :name="tramo.medio === 'barco' ? 'directions_boat' : 'local_shipping'" size="14px" />
+                {{ tramo.medio === 'barco' ? t.porMar : t.porCarretera }}: {{ num(tramo.km, 0) }} km
               </div>
+              <q-badge v-if="e.confirmado" color="green-8" class="q-mt-xs">
+                <q-icon name="verified" size="13px" class="q-mr-xs" />{{ t.loConfirmaste }}
+              </q-badge>
               <div v-if="e.nota" class="text-body2">{{ e.nota }}</div>
             </q-timeline-entry>
           </q-timeline>
@@ -161,7 +173,7 @@
     </q-card>
 
     <!-- "Ya me llegó" -->
-    <q-dialog v-model="dlgRecibido.abierto">
+    <q-dialog v-model="dlgRecibido.abierto" :persistent="dlgRecibido.guardando">
       <q-card class="caja-tema dialogo">
         <q-card-section class="row items-start no-wrap q-gutter-sm">
           <q-avatar color="green-8" text-color="white" icon="task_alt" size="40px" />
@@ -175,6 +187,16 @@
             <q-radio v-model="dlgRecibido.llegada" val="bien" color="green-8" :label="t.opcionBien" />
             <q-radio v-model="dlgRecibido.llegada" val="con_problemas" color="orange-9" :label="t.opcionProblemas" />
           </div>
+          <q-input
+            v-if="dlgRecibido.pideFecha"
+            v-model="dlgRecibido.fecha"
+            type="date" stack-label outlined dense
+            :max="hoyISO()"
+            :label="t.queDia"
+            class="q-mb-md"
+          />
+          <div class="text-body2 text-brown-9 q-mb-xs">{{ t.fotosLabel }}</div>
+          <ElegirFotos v-model="dlgRecibido.fotos" :ya="misFotos(loteRecibido)" :ocupado="dlgRecibido.guardando" :idioma="idioma" class="q-mb-md" />
           <q-input v-model.number="dlgRecibido.puntaje" type="number" min="0" max="100" step="0.25" outlined dense :label="t.puntajeLabel" :hint="t.puntajeHint" class="q-mb-md" />
           <q-input
             v-model="dlgRecibido.comentario"
@@ -189,10 +211,14 @@
           <div class="text-caption text-grey-7 q-mt-xs">
             {{ dlgRecibido.llegada === 'con_problemas' ? t.seVuelveReclamo : t.loVen }}
           </div>
+          <div v-if="loteRecibido && !entregado(loteRecibido)" class="text-caption text-grey-8 q-mt-xs">
+            <q-icon name="where_to_vote" size="15px" color="green-8" /> {{ t.pasaSolo }}
+          </div>
           <div v-if="dlgRecibido.error" class="text-negative text-caption q-mt-sm" role="alert">{{ dlgRecibido.error }}</div>
         </q-card-section>
         <q-card-actions align="right" class="q-px-md q-pb-md">
-          <q-btn flat no-caps color="grey-8" :label="t.volver" v-close-popup />
+          <span class="text-caption text-grey-8 q-mr-auto" role="status">{{ dlgRecibido.guardando ? (dlgRecibido.avance || t.guardando) : '' }}</span>
+          <q-btn flat no-caps color="grey-8" :label="t.volver" :disable="dlgRecibido.guardando" v-close-popup />
           <q-btn unelevated no-caps color="green-8" icon="check" :label="t.guardar" :loading="dlgRecibido.guardando" @click="guardarRecibido" />
         </q-card-actions>
       </q-card>
@@ -223,14 +249,19 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useQuasar } from 'quasar'
 import { useCompradorStore } from '@/stores/comprador'
 import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
+import ElegirFotos from '@/components/ElegirFotos.vue'
+import FotosEntrega from '@/components/FotosEntrega.vue'
 import { formatoNumero, lugarParcela } from '@/utils/cafe'
 import { mensajeDeError } from '@/utils/descargas'
 import { idioma, localeIdioma, useTextos, fechaIdioma } from '@/utils/idioma'
 import { alCambiarDatos } from '@/utils/enVivo'
+import { hoyISO } from '@/utils/fechas'
+import { MAX_FOTOS, subirFotos } from '@/utils/fotos'
+import { tramosDe } from '@/utils/transporte'
 
 const $q = useQuasar()
 const comprador = useCompradorStore()
@@ -255,11 +286,19 @@ const t = useTextos({
     llegoTitulo: 'Tu café llegó: ¿cómo lo recibiste?',
     cuandoLlegue: 'Cuando te llegue, cuéntanos cómo vino',
     llegoAyuda: 'La cooperativa y el productor ven si llegó bien y el puntaje que le diste.',
+    cuandoLlegueAyuda: 'Toca «Ya me llegó»: el envío pasa solo a Entregado y le avisamos a la cooperativa.',
     yaMeLlego: 'Ya me llegó',
     llegoBien: 'Llegó bien',
     llegoProblemas: 'Llegó con problemas',
     tuPuntaje: p => `Tu puntaje: ${p}`,
     cambiar: 'Cambiar',
+    cambiarFotos: 'Cambiar o agregar fotos',
+    meEquivoque: 'Me equivoqué, no llegó',
+    deshacerTitulo: '¿Todavía no te llegó?',
+    deshacerTexto: 'Se quitan tu confirmación, tu puntaje y tus fotos, y el envío vuelve a como estaba.',
+    deshacerSi: 'Sí, todavía no llegó',
+    fotos: 'Fotos de la entrega',
+    loConfirmaste: 'Lo confirmaste tú',
     suViaje: 'Su viaje',
     porMar: 'Por mar',
     porCarretera: 'Por carretera',
@@ -291,6 +330,13 @@ const t = useTextos({
       entregado: { nombre: 'Entregado' }
     },
     recibidoTitulo: '¿Cómo te llegó el café?',
+    queDia: '¿Qué día llegó?',
+    faltaDia: 'Pon el día en que llegó.',
+    fotosLabel: 'Fotos de los sacos (opcional)',
+    pasaSolo: 'Al guardar, el envío pasa a Entregado y le avisamos a la cooperativa.',
+    guardando: 'Guardando…',
+    subiendoFoto: (i, n) => `Subiendo foto ${i} de ${n}…`,
+    fotosFaltan: (n, motivo) => `Ya quedó guardado que te llegó, pero ${n === 1 ? 'falta 1 foto' : `faltan ${n} fotos`}: ${motivo} Toca Guardar para intentar otra vez.`,
     opcionBien: 'Llegó bien',
     opcionProblemas: 'Llegó con problemas',
     puntajeLabel: 'Tu puntaje de taza (opcional)',
@@ -299,8 +345,8 @@ const t = useTextos({
     comentarioEjemplo: 'Por ejemplo: muy buen café, lo volvemos a pedir',
     queProblema: '¿Qué pasó?',
     problemaEjemplo: 'Por ejemplo: dos sacos llegaron mojados',
-    loVen: 'Lo que escribas lo ven la cooperativa y el productor.',
-    seVuelveReclamo: 'Le llega a la cooperativa como reclamo y te responde aquí. El productor también lo ve.',
+    loVen: 'Lo que escribas y tus fotos los ven la cooperativa y el productor. Las fotos no salen en la página del QR.',
+    seVuelveReclamo: 'Le llega a la cooperativa como reclamo y te responde aquí. El productor también lo ve. Las fotos no salen en la página del QR.',
     reclamoTitulo: 'Tengo un problema con este lote',
     reclamoAyuda: 'Le llega a la cooperativa; te responde aquí y por correo.',
     faltaProblema: 'Cuéntanos qué problema tuvo.',
@@ -332,11 +378,19 @@ const t = useTextos({
     llegoTitulo: 'Your coffee arrived: how did you receive it?',
     cuandoLlegue: 'When it arrives, tell us how it came',
     llegoAyuda: 'The cooperative and the producer see whether it arrived well and the score you gave it.',
+    cuandoLlegueAyuda: 'Tap “It arrived”: the shipment changes to Delivered by itself and we let the cooperative know.',
     yaMeLlego: 'It arrived',
     llegoBien: 'Arrived well',
     llegoProblemas: 'Arrived with problems',
     tuPuntaje: p => `Your score: ${p}`,
     cambiar: 'Edit',
+    cambiarFotos: 'Edit or add photos',
+    meEquivoque: 'My mistake, it has not arrived',
+    deshacerTitulo: 'It has not arrived yet?',
+    deshacerTexto: 'Your confirmation, your score and your photos are removed, and the shipment goes back to how it was.',
+    deshacerSi: 'Yes, it has not arrived',
+    fotos: 'Delivery photos',
+    loConfirmaste: 'Confirmed by you',
     suViaje: 'Its journey',
     porMar: 'By sea',
     porCarretera: 'By road',
@@ -368,6 +422,13 @@ const t = useTextos({
       entregado: { nombre: 'Delivered' }
     },
     recibidoTitulo: 'How did the coffee arrive?',
+    queDia: 'What day did it arrive?',
+    faltaDia: 'Enter the day it arrived.',
+    fotosLabel: 'Photos of the bags (optional)',
+    pasaSolo: 'When you save, the shipment changes to Delivered and we let the cooperative know.',
+    guardando: 'Saving…',
+    subiendoFoto: (i, n) => `Uploading photo ${i} of ${n}…`,
+    fotosFaltan: (n, motivo) => `Your confirmation is saved, but ${n === 1 ? '1 photo is' : `${n} photos are`} missing: ${motivo} Tap Save to try again.`,
     opcionBien: 'It arrived well',
     opcionProblemas: 'It arrived with problems',
     puntajeLabel: 'Your cupping score (optional)',
@@ -376,8 +437,8 @@ const t = useTextos({
     comentarioEjemplo: 'For example: great coffee, we will order again',
     queProblema: 'What happened?',
     problemaEjemplo: 'For example: two bags arrived wet',
-    loVen: 'What you write is seen by the cooperative and the producer.',
-    seVuelveReclamo: 'It reaches the cooperative as a claim and they reply here. The producer sees it too.',
+    loVen: 'What you write and your photos are seen by the cooperative and the producer. The photos are not on the QR page.',
+    seVuelveReclamo: 'It reaches the cooperative as a claim and they reply here. The producer sees it too. The photos are not on the QR page.',
     reclamoTitulo: 'I have a problem with this lot',
     reclamoAyuda: 'It reaches the cooperative; they reply here and by email.',
     faltaProblema: 'Tell us what the problem was.',
@@ -435,13 +496,23 @@ async function bajarParcela (l) {
   }
 }
 
-const dlgRecibido = reactive({ abierto: false, lote: null, llegada: 'bien', puntaje: null, comentario: '', error: '', guardando: false })
+const dlgRecibido = reactive({ abierto: false, lote: null, llegada: 'bien', pideFecha: true, fecha: '', fotos: [], puntaje: null, comentario: '', error: '', avance: '', guardando: false })
+// El mismo lote, pero como está ahora en la lista (se pone al día sola)
+const loteRecibido = computed(() => comprador.compras.find(l => l.id === dlgRecibido.lote?.id) || dlgRecibido.lote)
+const misFotos = l => (l?.fotos_entrega || []).filter(f => f.subida_por === 'comprador').length
+
 function abrirRecibido (l) {
   const x = l.exportacion || {}
+  const entrega = (l.envios || []).find(e => e.estado === 'entregado')
   Object.assign(dlgRecibido, {
     abierto: true,
     lote: l,
     llegada: x.llegada || 'bien',
+    // Si la cooperativa ya puso el día de la entrega, no se vuelve a preguntar
+    pideFecha: !entrega || entrega.origen === 'comprador',
+    fecha: entrega?.fecha?.slice(0, 10) || hoyISO(),
+    fotos: [],
+    avance: '',
     puntaje: x.puntaje_comprador ?? null,
     comentario: x.comentario_comprador || '',
     error: '',
@@ -459,13 +530,32 @@ async function guardarRecibido () {
     dlgRecibido.error = t.value.faltaProblema
     return
   }
+  if (dlgRecibido.pideFecha && !dlgRecibido.fecha) {
+    dlgRecibido.error = t.value.faltaDia
+    return
+  }
   dlgRecibido.guardando = true
+  dlgRecibido.avance = ''
+  const id = dlgRecibido.lote.id
   try {
-    const data = await comprador.recibido(dlgRecibido.lote.id, {
+    const data = await comprador.recibido(id, {
       llegada: dlgRecibido.llegada,
+      fecha: dlgRecibido.pideFecha ? dlgRecibido.fecha : null,
       puntaje: pt === '' ? null : pt,
       comentario: dlgRecibido.comentario.trim()
     })
+    // La confirmación ya quedó guardada; las fotos van después, de a una
+    if (dlgRecibido.fotos.length) {
+      const { faltan, error } = await subirFotos(`/comprador/compras/${id}/fotos`, dlgRecibido.fotos, (i, n) => {
+        dlgRecibido.avance = t.value.subiendoFoto(i, n)
+      })
+      await comprador.cargarCompras().catch(() => {})
+      dlgRecibido.fotos = faltan
+      if (error) {
+        dlgRecibido.error = t.value.fotosFaltan(faltan.length, error.response?.data?.message || t.value.errorRed)
+        return
+      }
+    }
     $q.notify({ type: 'positive', icon: 'task_alt', message: data.message, timeout: 6000 })
     dlgRecibido.abierto = false
   } catch (err) {
@@ -473,6 +563,28 @@ async function guardarRecibido () {
   } finally {
     dlgRecibido.guardando = false
   }
+}
+
+// "Me equivoqué": se puede deshacer por 2 días (el servidor cuida el plazo)
+const puedeDeshacer = l => Date.now() - new Date(l.exportacion.recibido_el).getTime() < 48 * 3600 * 1000
+const deshaciendo = ref(null)
+function deshacer (l) {
+  $q.dialog({
+    title: t.value.deshacerTitulo,
+    message: t.value.deshacerTexto,
+    cancel: { label: t.value.volver, flat: true, noCaps: true, color: 'grey-8' },
+    ok: { label: t.value.deshacerSi, unelevated: true, noCaps: true, color: 'brown-8' }
+  }).onOk(async () => {
+    deshaciendo.value = l.id
+    try {
+      const data = await comprador.deshacerRecibido(l.id)
+      $q.notify({ type: 'positive', icon: 'undo', message: data.message, timeout: 5000 })
+    } catch (err) {
+      $q.notify({ type: 'negative', message: err.response?.data?.message || t.value.errorRed })
+    } finally {
+      deshaciendo.value = null
+    }
+  })
 }
 
 const dlgReclamo = reactive({ abierto: false, lote: null, mensaje: '', error: '', guardando: false })

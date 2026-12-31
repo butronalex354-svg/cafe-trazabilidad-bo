@@ -827,6 +827,7 @@ class AdministradorController extends Controller
                 'parcela.productor',
                 'exportacion.cuentaComprador.usuario:id,nombre,email',
                 'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id'),
+                'fotosEntrega' => fn ($q) => $q->orderBy('id'),
                 'documentos' => fn ($q) => $q->orderBy('id'),
             ])
             ->orderByDesc('id')
@@ -898,14 +899,27 @@ class AdministradorController extends Controller
             return response()->json(['message' => 'Este lote ya fue entregado: no se pueden agregar más estados.'], 422);
         }
 
+        // Entregado sin marcar el punto en el mapa: fue en el destino
+        $x = $cosecha->exportacion;
+        $entregado = $request->estado === 'entregado';
+        if ($entregado && ! $request->filled('lat') && $x?->lat_destino !== null) {
+            $request->merge([
+                'lat' => $x->lat_destino,
+                'lng' => $x->lng_destino,
+                'lugar' => $request->lugar ?: mb_substr(implode(', ', array_filter([$x->ciudad_destino, $x->pais_destino])), 0, 150),
+            ]);
+        }
+
         // Por donde viajo hasta este punto (carretera, mar o el GPS del chofer).
         // Un envio en camion nunca tiene tramos por mar.
-        $medio = $cosecha->exportacion?->medio_transporte === 'barco'
-            ? ($request->input('medio') ?: $estimador->medioSugerido($cosecha))
-            : 'camion';
-        $tramo = $request->filled('lat')
-            ? $estimador->tramoHasta($cosecha, $medio, (float) $request->lat, (float) $request->lng)
-            : null;
+        $medio = match (true) {
+            $x?->medio_transporte !== 'barco' => 'camion',
+            $entregado && $estimador->medioDeLaEntrega($cosecha) === 'barco' => 'barco',
+            default => $request->input('medio') ?: $estimador->medioSugerido($cosecha),
+        };
+        $tramos = $request->filled('lat')
+            ? $estimador->caminoHasta($cosecha, $medio, (float) $request->lat, (float) $request->lng)
+            : [];
 
         $envio = Envio::create([
             'cosecha_id' => $cosecha->id,
@@ -915,13 +929,11 @@ class AdministradorController extends Controller
             'lugar' => $request->lugar,
             'lat' => $request->lat,
             'lng' => $request->lng,
-            'medio' => $medio,
-            'ruta' => $tramo['geometria'] ?? null,
-            'distancia_km' => $tramo['km'] ?? null,
-            'duracion_h' => $tramo['horas'] ?? null,
-            'ruta_fuente' => $tramo['fuente'] ?? null,
+            // El comprador pudo decir "ya me llego" antes de que se cargara la entrega
+            'confirmado' => $entregado && $x?->recibido_el !== null,
             'created_at' => now(),
-        ]);
+        ] + Envio::delCamino($tramos) + ['medio' => $medio]);
+        $partes = $envio->tramos ?? ($tramos ? [['medio' => $envio->medio, 'km' => $envio->distancia_km]] : []);
 
         $donde = $request->lugar ? " en {$request->lugar}" : '';
         $estado = AuditoriaLegible::ESTADOS_ENVIO[$request->estado];
@@ -932,7 +944,9 @@ class AdministradorController extends Controller
                 ['campo' => 'Fecha', 'valor' => Carbon::parse($request->fecha)->format('d/m/Y')],
                 $request->lugar ? ['campo' => 'Lugar', 'valor' => $request->lugar] : null,
                 $request->filled('lat') ? ['campo' => 'Coordenadas', 'valor' => round((float) $request->lat, 6) . ', ' . round((float) $request->lng, 6)] : null,
-                $tramo ? ['campo' => 'Tramo', 'valor' => ($medio === 'barco' ? 'Por mar' : 'Por carretera') . ': ' . number_format($tramo['km'], 1, ',', '.') . ' km'] : null,
+                $partes ? ['campo' => 'Tramo', 'valor' => implode(' · ', array_map(
+                    fn ($t) => ($t['medio'] === 'barco' ? 'Por mar' : 'Por carretera') . ': ' . number_format($t['km'], 1, ',', '.') . ' km', $partes
+                ))] : null,
                 $request->nota ? ['campo' => 'Nota', 'valor' => $request->nota] : null,
             ]))]);
 

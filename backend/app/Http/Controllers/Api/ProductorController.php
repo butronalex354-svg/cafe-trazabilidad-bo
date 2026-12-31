@@ -98,7 +98,10 @@ class ProductorController extends Controller
 
         $lotes = Cosecha::whereHas('parcela', fn ($q) => $q->where('productor_id', $productor->id))
             ->where(fn ($q) => $q->whereHas('pedidos')->orWhereHas('exportacion'))
-            ->with(['parcela:id,nombre_parcela', 'exportacion', 'pedidos.comprador:id,pais'])
+            ->with([
+                'parcela:id,nombre_parcela', 'exportacion', 'pedidos.comprador:id,pais',
+                'fotosEntrega' => fn ($q) => $q->where('subida_por', 'comprador')->orderBy('id'),
+            ])
             ->orderByDesc('id')
             ->limit(50)
             ->get()
@@ -125,6 +128,8 @@ class ProductorController extends Controller
                         'llegada' => $x->llegada,
                         'puntaje_comprador' => $x->puntaje_comprador,
                         'comentario' => $x->comentario_comprador,
+                        // las fotos que subio el comprador al recibirlo
+                        'fotos' => $c->fotosEntrega->map(fn ($f) => $f->only(['id', 'subida_por', 'created_at']))->values(),
                     ] : null,
                 ];
             });

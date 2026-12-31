@@ -72,6 +72,30 @@
           </div>
         </q-card>
 
+        <!-- Foto de la carga al dejarla: la prueba de que llegó -->
+        <q-card flat bordered class="caja-tema q-pa-md q-mb-md">
+          <div class="text-subtitle1 text-brown-9">
+            <q-icon name="photo_camera" color="brown-7" size="22px" class="q-mr-xs" />
+            {{ datos.puerto?.nombre ? '¿Ya dejaste el café en el puerto?' : '¿Ya entregaste el café?' }}
+          </div>
+          <div class="text-body2 text-grey-8 q-mb-md">
+            Manda una foto de los sacos donde los dejaste. Queda guardada con la fecha y la hora, y le avisa a la cooperativa.
+          </div>
+          <div v-if="datos.fotos" class="text-body2 text-green-9 q-mb-sm" role="status">
+            <q-icon name="check_circle" size="18px" />
+            {{ datos.fotos === 1 ? 'Ya mandaste 1 foto. ¡Gracias!' : `Ya mandaste ${datos.fotos} fotos. ¡Gracias!` }}
+          </div>
+          <ElegirFotos v-if="(datos.fotos || 0) < MAX_FOTOS" v-model="fotos" :ya="datos.fotos || 0" :ocupado="!!avanceFotos" />
+          <q-btn
+            v-if="fotos.length" unelevated no-caps size="lg" color="green-8" icon="send" class="full-width q-mt-md"
+            :label="fotos.length === 1 ? 'Mandar la foto' : `Mandar las ${fotos.length} fotos`"
+            :loading="!!avanceFotos" @click="mandarFotos"
+          >
+            <template #loading><q-spinner size="20px" class="q-mr-sm" />{{ avanceFotos }}</template>
+          </q-btn>
+          <div v-if="errorFotos" class="text-negative text-body2 q-mt-sm" role="alert">{{ errorFotos }}</div>
+        </q-card>
+
         <q-card flat bordered class="caja-tema q-pa-md q-mb-md">
           <MapaRutaEnvio
             :exportacion="exportacionMapa"
@@ -96,6 +120,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '@/boot/axios'
 import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
+import ElegirFotos from '@/components/ElegirFotos.vue'
+import { MAX_FOTOS, subirFotos } from '@/utils/fotos'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 
 const route = useRoute()
@@ -145,6 +171,24 @@ const exportacionMapa = computed(() => {
 const seguimientoMapa = computed(() => datos.value
   ? { estimacion: datos.value.estimacion, recorrido_gps: [], ultima_posicion_gps: datos.value.ultima_posicion }
   : null)
+
+// ---------- Foto de la carga ----------
+const fotos = ref([])
+const avanceFotos = ref('')
+const errorFotos = ref('')
+async function mandarFotos () {
+  errorFotos.value = ''
+  const { subidas, faltan, error } = await subirFotos(`/chofer/${encodeURIComponent(token)}/fotos`, fotos.value, (i, n) => {
+    avanceFotos.value = n === 1 ? 'Mandando la foto…' : `Mandando foto ${i} de ${n}…`
+  })
+  avanceFotos.value = ''
+  fotos.value = faltan
+  datos.value.fotos = (datos.value.fotos || 0) + subidas.length
+  if (!error) return
+  if (error.response?.status === 404) enlaceRoto.value = true
+  // Sin señal la foto se queda en la pantalla para volver a intentar
+  else errorFotos.value = error.response?.data?.message || 'No hay señal: la foto sigue aquí. Toca otra vez cuando vuelva.'
+}
 
 // ---------- Cola de puntos (sobrevive sin señal y si se recarga la pagina) ----------
 function leerCola () {

@@ -4,6 +4,7 @@ namespace App\Services\Rutas;
 
 use App\Models\Cosecha;
 use App\Models\Envio;
+use App\Models\Exportacion;
 use App\Models\Parcela;
 use Illuminate\Support\Carbon;
 
@@ -99,34 +100,21 @@ class EstimadorLlegada
             $etapas = $this->etapasConPunto($cosecha);
             $ultimaEtapa = $etapas->last();
             // Alguna etapa llego por mar: el lote ya salio de Sudamerica
-            $yaNavego = $etapas->contains('medio', 'barco');
+            $yaNavego = $etapas->contains(fn (Envio $e) => $e->navego());
             $enMar = $ultimaEtapa && $ultimaEtapa->medio === 'barco' && $posicion['tipo'] === 'etapa';
             $enPuerto = Geo::km($desde[0], $desde[1], $puerto[0], $puerto[1]) <= 30;
-            // Destino tierra adentro (Madrid, Zurich...): el barco llega a la
-            // costa mas cercana y de ahi sigue en camion, no en linea recta
-            $llegada = RedMaritima::puntoEnMar($destino[0], $destino[1]);
-            $tierraAdentro = Geo::km($llegada[0], $llegada[1], $destino[0], $destino[1]) > self::KM_COSTA;
 
             if ($yaNavego && ! $enMar) {
                 // Ya desembarco y va por tierra hasta el destino
                 $tramos[] = ['medio' => 'camion'] + $this->rutas->porCarretera($desde, $destino);
             } else {
-                if (! $yaNavego && ! $enPuerto) {
-                    $tramos[] = ['medio' => 'camion'] + $this->rutas->porCarretera($desde, $puerto);
-                    if (! $pasoAduana) {
-                        $esperas[] = ['motivo' => 'frontera', 'horas' => (float) config('rutas.espera_frontera_h')];
-                    }
+                if (! $yaNavego && ! $enPuerto && ! $pasoAduana) {
+                    $esperas[] = ['motivo' => 'frontera', 'horas' => (float) config('rutas.espera_frontera_h')];
                 }
                 if (! $yaNavego) {
                     $esperas[] = ['motivo' => 'puerto', 'horas' => (float) config('rutas.espera_puerto_h')];
                 }
-                $yaDesembarco = $enMar && $tierraAdentro && Geo::km($desde[0], $desde[1], $llegada[0], $llegada[1]) <= self::KM_COSTA;
-                if (! $yaDesembarco) {
-                    $tramos[] = ['medio' => 'barco'] + $this->rutas->porMar($enMar ? $desde : $puerto, $tierraAdentro ? $llegada : $destino);
-                }
-                if ($tierraAdentro) {
-                    $tramos[] = ['medio' => 'camion'] + $this->rutas->porCarretera($yaDesembarco ? $desde : $llegada, $destino);
-                }
+                $tramos = $this->tramosPorBarco($desde, $destino, $puerto, $enMar);
                 // Si ya esta en la aduana del pais de destino, esa espera ya empezo
                 $enAduanaDestino = $enMar && $envios->last()?->estado === 'en_aduana';
                 if (! $enAduanaDestino) {
@@ -181,35 +169,112 @@ class EstimadorLlegada
 
     /**
      * Por donde viajo el lote para llegar a una etapa nueva, desde el punto
-     * anterior: si el chofer compartio su GPS en ese tramo, es el camino
-     * exacto; si no, el camino por carretera o por mar.
+     * anterior: el recorrido que grabo el GPS del chofer y, de ahi en
+     * adelante, el camino por carretera o por mar. Vacio si no se sabe de
+     * donde salio.
+     *
+     * @return array<int, array{medio: string, geometria: array, km: float, horas: float, fuente: string}>
      */
-    public function tramoHasta(Cosecha $cosecha, string $medio, float $lat, float $lng): ?array
+    public function caminoHasta(Cosecha $cosecha, string $medio, float $lat, float $lng): array
     {
-        $anterior = $this->etapasConPunto($cosecha)->last();
+        $etapas = $this->etapasConPunto($cosecha);
+        $anterior = $etapas->last();
         $desde = $anterior ? [(float) $anterior->lat, (float) $anterior->lng] : self::puntoParcela($cosecha->parcela);
         if (! $desde) {
-            return null;
+            return [];
         }
 
-        if ($medio === 'camion') {
+        $x = $cosecha->exportacion;
+        $yaNavego = $etapas->contains(fn (Envio $e) => $e->navego());
+        $tramos = [];
+
+        // Lo que grabo el GPS del chofer, hasta donde el llego con la carga:
+        // el puerto si va en barco, o el punto nuevo. (Si dejo el celular
+        // compartiendo, lo que sigue es su viaje de vuelta.)
+        $vaAlPuerto = $x?->medio_transporte === 'barco' && ! $yaNavego
+            && ($medio === 'barco' || PorTierra::alOtroLadoDelMar($lat, $lng));
+        $meta = $vaAlPuerto ? self::puerto($x) : [$lat, $lng];
+        $yaEstaba = $vaAlPuerto && Geo::km($desde[0], $desde[1], $meta[0], $meta[1]) <= 30;
+        if (($medio === 'camion' || $vaAlPuerto) && ! $yaEstaba) {
             $gps = $cosecha->posiciones()
                 ->when($anterior, fn ($q) => $q->where('registrado_en', '>', $this->horaEtapa($anterior)->copy()->setTimezone(config('app.timezone'))))
                 ->orderBy('registrado_en')
                 ->get();
-            if ($gps->count() >= 2) {
-                $puntos = array_merge([$desde], $gps->map(fn ($p) => [$p->lat, $p->lng])->all(), [[$lat, $lng]]);
-
-                return [
+            $llego = $gps->search(fn ($p) => Geo::km($p->lat, $p->lng, $meta[0], $meta[1]) <= ($vaAlPuerto ? 30 : 3));
+            if ($llego !== false) {
+                $gps = $gps->take($llego + 1);
+            }
+            // Del otro lado del mar, el GPS que quedo en Bolivia no es de este tramo
+            $esDeEsteTramo = ! $yaNavego || ($gps->isNotEmpty() && Geo::km($desde[0], $desde[1], $gps->first()->lat, $gps->first()->lng) < 300);
+            if ($gps->count() >= 2 && $esDeEsteTramo) {
+                $puntos = array_merge([$desde], $gps->map(fn ($p) => [$p->lat, $p->lng])->all());
+                $tramos[] = [
+                    'medio' => 'camion',
                     'geometria' => Geo::simplificar($puntos),
                     'km' => round(Geo::largo($puntos), 1),
                     'horas' => round($gps->first()->registrado_en->diffInMinutes($gps->last()->registrado_en) / 60, 1),
                     'fuente' => 'gps',
                 ];
+                $desde = [$gps->last()->lat, $gps->last()->lng];
             }
         }
 
-        return $this->rutas->tramo($medio, $desde, [$lat, $lng]);
+        return array_merge($tramos, $this->camino($desde, [$lat, $lng], $medio, $x, $yaNavego, $anterior?->medio === 'barco'));
+    }
+
+    /**
+     * El camino entre dos puntos de un envio. Si va en barco y el punto nuevo
+     * esta al otro lado del mar, son varios tramos: camion hasta el puerto,
+     * barco y, si queda tierra adentro, camion otra vez.
+     */
+    public function camino(array $desde, array $hasta, string $medio, ?Exportacion $x, bool $yaNavego, bool $enMar): array
+    {
+        if ($x?->medio_transporte === 'barco') {
+            $cruzaElMar = ! $yaNavego && PorTierra::alOtroLadoDelMar($hasta[0], $hasta[1]);
+            if ($cruzaElMar || ($medio === 'barco' && (! $yaNavego || $enMar))) {
+                return $this->tramosPorBarco($desde, $hasta, self::puerto($x), $enMar);
+            }
+        }
+
+        return [['medio' => $medio] + $this->rutas->tramo($medio, $desde, $hasta)];
+    }
+
+    /** Camion hasta el puerto (si todavia no esta ahi), barco y, tierra adentro, camion. */
+    private function tramosPorBarco(array $desde, array $hasta, array $puerto, bool $enMar): array
+    {
+        $tramos = [];
+        if (! $enMar) {
+            if (Geo::km($desde[0], $desde[1], $puerto[0], $puerto[1]) > 30) {
+                $tramos[] = ['medio' => 'camion'] + $this->rutas->porCarretera($desde, $puerto);
+            }
+            $desde = $puerto;
+        }
+
+        // Destino tierra adentro (Madrid, Zurich...): el barco llega a la
+        // costa mas cercana y de ahi sigue en camion, no en linea recta
+        $llegada = RedMaritima::puntoEnMar($hasta[0], $hasta[1]);
+        $tierraAdentro = Geo::km($llegada[0], $llegada[1], $hasta[0], $hasta[1]) > self::KM_COSTA;
+        $yaDesembarco = $enMar && $tierraAdentro && Geo::km($desde[0], $desde[1], $llegada[0], $llegada[1]) <= self::KM_COSTA;
+        if (! $yaDesembarco) {
+            $tramos[] = ['medio' => 'barco'] + $this->rutas->porMar($desde, $tierraAdentro ? $llegada : $hasta);
+        }
+        if ($tierraAdentro) {
+            $tramos[] = ['medio' => 'camion'] + $this->rutas->porCarretera($yaDesembarco ? $desde : $llegada, $hasta);
+        }
+
+        return $tramos;
+    }
+
+    /**
+     * Como hizo el ultimo pedazo hasta el destino final. Si iba en barco y no
+     * se cargo ninguna etapa por mar, falta contar el viaje entero.
+     */
+    public function medioDeLaEntrega(Cosecha $cosecha): string
+    {
+        $faltaElMar = $cosecha->exportacion?->medio_transporte === 'barco'
+            && ! $cosecha->envios->contains(fn (Envio $e) => $e->navego());
+
+        return $faltaElMar ? 'barco' : $this->medioSugerido($cosecha);
     }
 
     /**

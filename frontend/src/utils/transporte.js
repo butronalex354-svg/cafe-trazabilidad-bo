@@ -14,3 +14,10 @@ export function llegaPorTierra (pais) {
 export function esVecino (pais) {
   return VECINOS.includes(normalizar(pais))
 }
+
+// Por dónde fue una etapa del envío: casi siempre un solo tramo, pero si se
+// pasó del camión al barco sin una etapa en el medio, son dos.
+export function tramosDe (envio) {
+  if (envio?.tramos?.length) return envio.tramos
+  return envio?.distancia_km ? [{ medio: envio.medio, km: envio.distancia_km, fuente: envio.ruta_fuente }] : []
+}

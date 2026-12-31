@@ -228,11 +228,14 @@
               :color="colorEnvio(e.estado)"
             >
               <div v-if="e.lugar"><q-icon name="place" size="16px" color="brown-6" /> {{ e.lugar }}</div>
-              <div v-if="e.distancia_km" class="text-caption text-grey-7">
-                <q-icon :name="e.medio === 'barco' ? 'directions_boat' : 'local_shipping'" size="14px" />
-                {{ t.tramo(e.medio, numero(e.distancia_km, 0)) }}
+              <div v-for="(tramo, n) in tramosDe(e)" :key="n" class="text-caption text-grey-7">
+                <q-icon :name="tramo.medio === 'barco' ? 'directions_boat' : 'local_shipping'" size="14px" />
+                {{ t.tramo(tramo.medio, numero(tramo.km, 0), n === 0) }}
               </div>
               <div v-if="e.nota">{{ e.nota }}</div>
+              <q-badge v-if="e.confirmado" color="green-8" class="q-mt-xs">
+                <q-icon name="verified" size="13px" class="q-mr-xs" />{{ t.confirmado }}
+              </q-badge>
             </q-timeline-entry>
           </q-timeline>
 
@@ -338,6 +341,7 @@ import ListaVerMas from '@/components/ListaVerMas.vue'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import { aFecha } from '@/utils/fechas'
 import { textoDuracion } from '@/utils/duracion'
+import { tramosDe } from '@/utils/transporte'
 import { esEjemplo, aQuintales, nivelSca, nombreProceso, nombreEtapa, nombreCertificacion, lugarParcela } from '@/utils/cafe'
 import { descargarDesdeApi, mensajeDeError } from '@/utils/descargas'
 import { useAuthStore } from '@/stores/auth'
@@ -385,7 +389,8 @@ const TEXTOS = {
     puerto: p => `Sale de Bolivia en camión y se embarca en el ${p}`,
     precioProductor: 'Precio pagado al productor',
     precioPorQuintal: p => `${p} Bs por quintal (46 kg)`,
-    tramo: (medio, km) => `${medio === 'barco' ? 'Por mar' : 'Por carretera'} · ${km} km desde el punto anterior`,
+    tramo: (medio, km, primero) => `${medio === 'barco' ? 'Por mar' : 'Por carretera'} · ${km} km${primero ? ' desde el punto anterior' : ''}`,
+    confirmado: 'Confirmado por el comprador',
     documentos: 'Documentos de exportación',
     tiposDocumento: { fitosanitario: 'Certificado fitosanitario', certificado_origen: 'Certificado de origen', declaracion_aduana: 'Declaración de exportación', otro: 'Documento' },
     noPublico: 'Emitido (no publicado)',
@@ -466,7 +471,8 @@ const TEXTOS = {
     puerto: p => `Leaves Bolivia by truck and is shipped from ${p}`,
     precioProductor: 'Price paid to the producer',
     precioPorQuintal: p => `Bs ${p} per quintal (46 kg)`,
-    tramo: (medio, km) => `${medio === 'barco' ? 'By sea' : 'By road'} · ${km} km from the previous point`,
+    tramo: (medio, km, primero) => `${medio === 'barco' ? 'By sea' : 'By road'} · ${km} km${primero ? ' from the previous point' : ''}`,
+    confirmado: 'Confirmed by the buyer',
     documentos: 'Export documents',
     tiposDocumento: { fitosanitario: 'Phytosanitary certificate', certificado_origen: 'Certificate of origin', declaracion_aduana: 'Export declaration', otro: 'Document' },
     noPublico: 'Issued (not published)',

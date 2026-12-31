@@ -6,6 +6,7 @@ use App\Models\Alerta;
 use App\Models\CondicionClimatica;
 use App\Models\Cosecha;
 use App\Models\Diagnostico;
+use App\Models\FotoEntrega;
 use App\Models\Observacion;
 use App\Models\Parcela;
 use App\Models\Productor;
@@ -114,6 +115,7 @@ class CafeDeEjemplo
             $parcelas = Parcela::whereIn('productor_id', $productores)->pluck('id');
 
             // Verificacion, calidad, etapas, inventario, pedidos, venta y envios se van con el lote
+            FotoEntrega::borrarArchivosDe(Cosecha::whereIn('parcela_id', $parcelas)->pluck('id'));
             $lotes = Cosecha::whereIn('parcela_id', $parcelas)->delete();
             Alerta::whereIn('productor_id', $productores)->delete();
             foreach ([Diagnostico::class, Observacion::class, CondicionClimatica::class] as $modelo) {

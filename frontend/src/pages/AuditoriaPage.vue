@@ -329,6 +329,16 @@ const ACCIONES = {
   responder_pedido: ['Pedido respondido', 'mark_chat_read', 'blue-7'],
   cerrar_pedido: ['Pedido cerrado', 'block', 'grey-7'],
   asignar_comprador: ['Lote vendido a un comprador', 'handshake', 'teal-7'],
+  ofertar_pedido: ['Oferta enviada al comprador', 'local_offer', 'green-7'],
+  aceptar_oferta: ['El comprador aceptó la oferta', 'verified', 'green-8'],
+  enviar_muestra: ['Muestra enviada', 'science', 'brown-6'],
+  muestra_recibida: ['El comprador recibió la muestra', 'science', 'positive'],
+  reclamo_comprador: ['Reclamo de un comprador', 'report_problem', 'deep-orange-7'],
+  descargar_parcela: ['Ubicación de la parcela descargada', 'map', 'teal-7'],
+  cafe_recibido: ['El comprador confirmó la entrega', 'where_to_vote', 'positive'],
+  deshacer_recibido: ['El comprador corrigió: todavía no llegó', 'undo', 'amber-8'],
+  foto_entrega: ['Foto de la entrega subida', 'photo_camera', 'teal-7'],
+  eliminar_foto_entrega: ['Foto de la entrega eliminada', 'delete', 'negative'],
   descargar_respaldo: ['Copia de seguridad descargada', 'backup', 'indigo-6']
 }
 

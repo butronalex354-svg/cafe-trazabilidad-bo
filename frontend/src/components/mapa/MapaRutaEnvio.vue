@@ -80,7 +80,7 @@ import { iconoPin, iconoEtapa, iconoDestino, iconoPuerto, lineaRuta, lineaTramo,
 
 const props = defineProps({
   parcela: { type: Object, default: null }, // { ubicacion: "lat, lng", poligono, nombre_parcela }
-  envios: { type: Array, default: () => [] }, // [{ estado, fecha, lugar, lat, lng, medio, ruta }]
+  envios: { type: Array, default: () => [] }, // [{ estado, fecha, lugar, lat, lng, medio, ruta, tramos }]
   exportacion: { type: Object, default: null }, // { ciudad_destino, pais_destino, lat_destino, lng_destino, medio_transporte }
   etiquetaEstado: { type: Function, default: e => e },
   formatearFecha: { type: Function, default: f => f },
@@ -164,6 +164,17 @@ const t = computed(() => TEXTOS[props.idioma] || TEXTOS.es)
 
 const vivo = ref(props.seguimiento)
 watch(() => props.seguimiento, v => { vivo.value = v; dibujar() })
+// Se agrego una etapa (o el comprador dijo que ya le llego): se dibuja al
+// momento y se vuelve a preguntar por donde va
+watch(() => props.envios.map(e => `${e.id}:${e.estado}`).join(), () => {
+  const llego = props.envios.some(e => e.estado === 'entregado')
+  if (vivo.value && llego !== !!estimacion.value?.entregado) {
+    vivo.value = llego ? { ...vivo.value, estimacion: { entregado: true } } : null
+  }
+  dibujar()
+  yaPidio = false
+  actualizar()
+})
 const estimacion = computed(() => vivo.value?.estimacion || null)
 
 const origen = computed(() => {
@@ -279,12 +290,19 @@ function dibujar () {
 
   etapas.value.forEach((e, i) => {
     let p = [Number(e.lat), Number(e.lng)]
-    if (Array.isArray(e.ruta) && e.ruta.length >= 2) {
-      const camino = alinear(e.ruta, previo?.[1])
-      lineaTramo(camino, e.medio || 'camion').addTo(capa)
-      puntos.push(...camino)
-      sumarParte(viaje, e.medio || 'camion', camino, e.distancia_km)
-      p = mismaVuelta(p[0], p[1], camino[camino.length - 1][1])
+    // Casi siempre un camino; dos si paso del camion al barco en la misma etapa
+    const caminos = (e.tramos?.length ? e.tramos : [{ medio: e.medio, geometria: e.ruta, km: e.distancia_km }])
+      .filter(c => Array.isArray(c.geometria) && c.geometria.length >= 2)
+    if (caminos.length) {
+      let anterior = previo
+      for (const c of caminos) {
+        const camino = alinear(c.geometria, anterior?.[1])
+        lineaTramo(camino, c.medio || 'camion').addTo(capa)
+        puntos.push(...camino)
+        sumarParte(viaje, c.medio || 'camion', camino, c.km)
+        anterior = camino[camino.length - 1]
+      }
+      p = mismaVuelta(p[0], p[1], anterior[1])
     } else {
       if (previo) p = mismaVuelta(p[0], p[1], previo[1])
       if (previo) lineaRuta([previo, p]).addTo(capa)
@@ -380,7 +398,7 @@ function alEstarListo (mapa) {
   if (props.urlSeguimiento) {
     reloj = setInterval(() => {
       ahora.value = Date.now()
-      if (!entregado.value) actualizar()
+      if (!entregado.value || !yaPidio) actualizar()
     }, 60000)
   }
 }
@@ -548,5 +566,16 @@ html[data-tema="oscuro"] .parte-viaje:hover {
   display: flex;
   flex-wrap: wrap;
   margin: 2px -2px;
+}
+html[data-tema="oscuro"] .leyenda-ruta {
+  color: #cabfae;
+}
+html[data-tema="oscuro"] .llegada {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(224, 168, 74, 0.3);
+  color: #f0e6d8;
+}
+html[data-tema="oscuro"] .llegada__fecha {
+  color: #a5d6a7;
 }
 </style>

@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\ControlCalidadController;
 use App\Http\Controllers\Api\CosechaController;
 use App\Http\Controllers\Api\DiagnosticoController;
 use App\Http\Controllers\Api\DocumentoExportacionController;
+use App\Http\Controllers\Api\FotoEntregaController;
 use App\Http\Controllers\Api\EtapaProcesamientoController;
 use App\Http\Controllers\Api\GoogleAuthController;
 use App\Http\Controllers\Api\InventarioController;
@@ -62,6 +63,7 @@ Route::get('/trazabilidad/{codigo}/certificaciones/{id}', [CertificacionControll
 // Celular del chofer: comparte su GPS con el enlace que le paso el Administrador (sin cuenta)
 Route::get('/chofer/{token}', [SeguimientoController::class, 'chofer'])->middleware('throttle:30,1,chofer');
 Route::post('/chofer/{token}/posiciones', [SeguimientoController::class, 'guardarPosiciones'])->middleware('throttle:30,1,chofer');
+Route::post('/chofer/{token}/fotos', [SeguimientoController::class, 'subirFotoChofer'])->middleware('throttle:12,1,fotos-chofer');
 
 // cuenta.activa: corta la sesion si el Administrador desactivo la cuenta.
 // rol:...: guardia central de roles (app/Http/Middleware/VerificarRol.php).
@@ -122,6 +124,7 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
 
         // Que compradores se interesaron en su cafe y como les llego (sin sus datos privados)
         Route::get('/productor/compradores', [ProductorController::class, 'interesCompradores']);
+        Route::get('/productor/fotos-entrega/{id}', [FotoEntregaController::class, 'verProductor']);
     });
 
     // Comprador (cliente): pedir cafe del catalogo y seguir lo que compro
@@ -134,6 +137,10 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         Route::put('/comprador/idioma', [CompradorController::class, 'idioma']);
         Route::get('/comprador/compras', [CompradorController::class, 'compras']);
         Route::put('/comprador/compras/{id}/recibido', [CompradorController::class, 'recibido']);
+        Route::delete('/comprador/compras/{id}/recibido', [CompradorController::class, 'deshacerRecibido']);
+        Route::post('/comprador/compras/{id}/fotos', [FotoEntregaController::class, 'subirComprador'])->middleware('throttle:20,1,fotos-entrega');
+        Route::get('/comprador/fotos-entrega/{id}', [FotoEntregaController::class, 'verComprador']);
+        Route::delete('/comprador/fotos-entrega/{id}', [FotoEntregaController::class, 'borrarComprador']);
         Route::post('/comprador/compras/{id}/reclamos', [CompradorController::class, 'reclamar'])->middleware('throttle:10,1,reclamar');
         Route::get('/comprador/compras/{id}/parcela', [CompradorController::class, 'parcelaGeojson'])->middleware('throttle:30,1,descargas');
         Route::get('/comprador/compras/{id}/documentos/{documento}', [CompradorController::class, 'descargarDocumento'])->middleware('throttle:30,1,descargas');
@@ -193,6 +200,10 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
         Route::post('/administrador/lotes/{id}/documentos', [DocumentoExportacionController::class, 'store']);
         Route::delete('/administrador/documentos/{id}', [DocumentoExportacionController::class, 'destroy']);
         Route::get('/administrador/documentos/{id}/archivo', [DocumentoExportacionController::class, 'descargar']);
+        // Fotos de los sacos al entregar
+        Route::post('/administrador/lotes/{id}/fotos-entrega', [FotoEntregaController::class, 'subirAdministrador'])->middleware('throttle:20,1,fotos-entrega');
+        Route::get('/administrador/fotos-entrega/{id}', [FotoEntregaController::class, 'verAdministrador']);
+        Route::delete('/administrador/fotos-entrega/{id}', [FotoEntregaController::class, 'borrarAdministrador']);
         // Pedidos de los compradores y a que cuenta se le vendio cada lote
         Route::get('/administrador/pedidos', [PedidoCompraController::class, 'index']);
         Route::put('/administrador/pedidos/{id}/responder', [PedidoCompraController::class, 'responder']);

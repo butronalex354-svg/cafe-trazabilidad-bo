@@ -110,7 +110,19 @@ async function revisarVersion () {
   }
 }
 
+// Algo que toma un rato (subir fotos): mientras dura, la página no se recarga
+let enCurso = 0
+export async function sinRecargar (tarea) {
+  enCurso++
+  try {
+    return await tarea()
+  } finally {
+    enCurso--
+  }
+}
+
 function hayAlgoAbierto () {
+  if (enCurso) return true
   if (document.querySelector('.q-dialog, .q-menu')) return true
   const activo = document.activeElement
   return !!activo && (activo.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(activo.tagName))

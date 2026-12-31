@@ -56,6 +56,8 @@ class Cosecha extends Model
 
         // RF13: cada lote nuevo entra automaticamente al inventario, con toda
         // su cantidad disponible y estado "en_proceso" (recien cosechado).
+        static::deleting(fn (Cosecha $cosecha) => FotoEntrega::borrarArchivosDe([$cosecha->id]));
+
         static::created(function (Cosecha $cosecha) {
             $cosecha->inventario()->create([
                 'cantidad_disponible' => $cosecha->cantidad,
@@ -125,6 +127,12 @@ class Cosecha extends Model
     public function documentos(): HasMany
     {
         return $this->hasMany(DocumentoExportacion::class, 'cosecha_id');
+    }
+
+    // Fotos de los sacos al entregar (nunca van en la pagina publica)
+    public function fotosEntrega(): HasMany
+    {
+        return $this->hasMany(FotoEntrega::class, 'cosecha_id');
     }
 
     // "Me interesa este cafe" de los compradores

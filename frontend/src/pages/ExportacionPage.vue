@@ -58,7 +58,7 @@
     </div>
 
     <q-list v-else bordered separator class="rounded-borders caja-tema">
-      <q-expansion-item v-for="c in admin.lotesExportados" :key="c.id" expand-separator>
+      <q-expansion-item v-for="c in admin.lotesExportados" :id="`lote-${c.id}`" :key="c.id" v-model="abiertos[c.id]" expand-separator class="lote-exportado">
         <template #header>
           <q-item-section avatar>
             <q-icon :name="iconoEstado(ultimoEstado(c))" :color="colorEstado(ultimoEstado(c))" size="28px" />
@@ -157,11 +157,14 @@
                 :color="colorEstado(e.estado)"
               >
                 <div v-if="e.lugar"><q-icon name="place" size="16px" color="brown-6" /> {{ e.lugar }}</div>
-                <div v-if="e.distancia_km" class="text-caption text-grey-7">
-                  <q-icon :name="e.medio === 'barco' ? 'directions_boat' : 'local_shipping'" size="14px" />
-                  {{ textoTramo(e) }}
+                <div v-for="(tramo, n) in tramosDe(e)" :key="n" class="text-caption text-grey-7">
+                  <q-icon :name="tramo.medio === 'barco' ? 'directions_boat' : 'local_shipping'" size="14px" />
+                  {{ textoTramo(tramo, n) }}
                 </div>
                 <div v-if="e.nota">{{ e.nota }}</div>
+                <q-badge v-if="e.confirmado" color="green-8" class="q-mt-xs">
+                  <q-icon name="verified" size="13px" class="q-mr-xs" />Confirmado por el comprador
+                </q-badge>
               </q-timeline-entry>
             </q-timeline>
             <q-btn
@@ -191,6 +194,22 @@
                 </div>
                 <q-btn unelevated no-caps color="green-8" icon="add_link" label="Crear enlace para el chofer" :loading="ocupadoEnlace === c.id" @click="crearEnlace(c)" />
               </template>
+            </div>
+
+            <!-- La entrega: la confirma el comprador desde su cuenta, y las fotos quedan de prueba -->
+            <div v-if="c.exportacion" class="seccion q-mt-lg">
+              <div class="seccion__titulo"><q-icon name="where_to_vote" color="green-8" size="20px" /> Entrega</div>
+              <div class="entrega__estado q-mb-sm">
+                <q-icon :name="entregaDe(c).icono" :color="entregaDe(c).color" size="18px" />
+                <span class="text-body2 text-grey-8">{{ entregaDe(c).texto }}</span>
+              </div>
+              <FotosEntrega
+                v-if="c.fotos_entrega?.length"
+                :fotos="c.fotos_entrega" ruta="/administrador/fotos-entrega" yo="cooperativa" :borrables="['cooperativa', 'chofer']"
+                class="q-mb-sm"
+                @borrada="id => (c.fotos_entrega = c.fotos_entrega.filter(f => f.id !== id))"
+              />
+              <q-btn v-if="misFotos(c) < MAX_FOTOS" outline no-caps color="brown-8" icon="add_a_photo" label="Subir foto de la entrega" @click="abrirDialogoFotos(c)" />
             </div>
 
             <!-- Documentos para que el lote salga de Bolivia -->
@@ -387,6 +406,7 @@
             emit-value map-options
             label="Nuevo estado"
             dense outlined bg-color="white"
+            @update:model-value="alElegirEstado"
           />
           <q-input v-model="formEnvio.fecha" label="Fecha" type="date" dense outlined bg-color="white" />
           <div v-if="loteSeleccionado?.exportacion?.medio_transporte === 'barco'">
@@ -403,7 +423,12 @@
             />
             <div class="text-caption text-grey-7 q-mt-xs">Con esto el sistema dibuja el camino real (por la carretera o por la ruta de los barcos).</div>
           </div>
-          <div class="text-caption text-grey-8">¿Dónde está el lote ahora? Si estás con él, toca "Usar mi ubicación actual"; si no, búscalo o marca el punto en el mapa.</div>
+          <div class="text-caption text-grey-8">
+            <template v-if="formEnvio.estado === 'entregado' && loteSeleccionado?.exportacion?.lat_destino">
+              Se entregó en <b>{{ loteSeleccionado.exportacion.ciudad_destino }}, {{ loteSeleccionado.exportacion.pais_destino }}</b>. Si fue en otro lugar, búscalo o marca el punto en el mapa.
+            </template>
+            <template v-else>¿Dónde está el lote ahora? Si estás con él, toca "Usar mi ubicación actual"; si no, búscalo o marca el punto en el mapa.</template>
+          </div>
           <MapaCafe
             v-if="dlgEnvio"
             height="260px"
@@ -426,10 +451,35 @@
             </template>
           </q-input>
           <q-input v-model="formEnvio.nota" label="Nota (opcional)" type="textarea" rows="2" dense outlined bg-color="white" />
+          <div v-if="formEnvio.estado === 'entregado' && loteSeleccionado?.exportacion">
+            <div class="text-caption text-grey-8 q-mb-xs">Foto de los sacos entregados (opcional, sirve de prueba)</div>
+            <ElegirFotos v-model="fotosEnvio" :ya="misFotos(loteSeleccionado)" :ocupado="guardandoEnvio" />
+          </div>
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Cancelar" color="grey-8" no-caps v-close-popup />
           <q-btn unelevated color="brown-8" label="Guardar" no-caps :loading="guardandoEnvio" @click="guardarEnvio" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- Subir fotos de la entrega -->
+    <q-dialog v-model="dlgFotos" :persistent="subiendoFotos">
+      <q-card class="caja-tema" style="width: 100%; max-width: 460px">
+        <q-card-section>
+          <div class="text-h6 text-brown-9">Fotos de la entrega</div>
+          <div class="text-caption text-grey-7">
+            Lote {{ loteFotos?.codigo_trazabilidad }}. Por ejemplo, la que te mandó el transportista por WhatsApp.
+            {{ loteFotos?.exportacion?.cuenta_comprador ? 'También las ve el comprador; no salen en la página del QR.' : 'No salen en la página del QR.' }}
+          </div>
+        </q-card-section>
+        <q-card-section class="q-pt-none">
+          <ElegirFotos v-model="fotosNuevas" :ya="misFotos(loteFotos)" :ocupado="subiendoFotos" />
+          <div v-if="errorFotos" class="text-negative text-caption q-mt-sm" role="alert">{{ errorFotos }}</div>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Cancelar" color="grey-8" no-caps :disable="subiendoFotos" v-close-popup />
+          <q-btn unelevated color="brown-8" icon="upload" label="Subir" no-caps :disable="!fotosNuevas.length" :loading="subiendoFotos" @click="subirFotosNuevas" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -478,7 +528,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuasar, copyToClipboard } from 'quasar'
 import L from 'leaflet'
@@ -489,9 +539,12 @@ import { iconoPin } from '@/utils/capasMapa'
 import { mensajeDeError } from '@/utils/descargas'
 import MapaCafe from '@/components/mapa/MapaCafe.vue'
 import MapaRutaEnvio from '@/components/mapa/MapaRutaEnvio.vue'
+import ElegirFotos from '@/components/ElegirFotos.vue'
+import FotosEntrega from '@/components/FotosEntrega.vue'
 import { api } from '@/boot/axios'
 import { alCambiarDatos } from '@/utils/enVivo'
-import { esVecino, llegaPorTierra } from '@/utils/transporte'
+import { esVecino, llegaPorTierra, tramosDe } from '@/utils/transporte'
+import { MAX_FOTOS, subirFotos } from '@/utils/fotos'
 
 const $q = useQuasar()
 const admin = useAdministradorStore()
@@ -693,11 +746,11 @@ function textoMedio (x) {
   if (x.medio_transporte === 'barco') return x.puerto_embarque ? `Camión hasta ${x.puerto_embarque.replace(/^Puerto de /, '')} y barco` : 'Camión y barco'
   return MEDIOS[x.medio_transporte]?.[0] || x.medio_transporte
 }
-function textoTramo (e) {
-  const km = Number(e.distancia_km).toLocaleString('es-BO')
-  const como = e.medio === 'barco' ? 'Por mar' : 'Por carretera'
-  const fuente = { aproximada: ' (aproximado, en línea recta)', gps: ' (según el GPS del chofer)' }[e.ruta_fuente] || ''
-  return `${como} · ${km} km desde el punto anterior${fuente}`
+function textoTramo (tramo, n = 0) {
+  const km = Number(tramo.km).toLocaleString('es-BO')
+  const como = tramo.medio === 'barco' ? 'Por mar' : 'Por carretera'
+  const fuente = { aproximada: ' (aproximado, en línea recta)', gps: ' (según el GPS del chofer)' }[tramo.fuente] || ''
+  return `${como} · ${km} km${n ? '' : ' desde el punto anterior'}${fuente}`
 }
 function formatoBs (n) {
   return Number(n).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -707,7 +760,61 @@ function formatearFecha (fecha) {
   return aFecha(fecha).toLocaleDateString('es-BO')
 }
 
+// ---------- La entrega ----------
+function entregaDe (c) {
+  const x = c.exportacion
+  const conCuenta = !!x.cuenta_comprador
+  if (x.recibido_el) return { icono: 'verified', color: 'green-8', texto: `El comprador confirmó que le llegó (${fechaHoraBolivia(x.recibido_el)}).` }
+  if (ultimoEstado(c) === 'entregado') {
+    return conCuenta
+      ? { icono: 'schedule', color: 'amber-9', texto: 'Lo marcaste como entregado. Falta que el comprador confirme desde su cuenta que le llegó.' }
+      : { icono: 'check_circle', color: 'green-8', texto: 'Lo marcaste como entregado. Este comprador no tiene cuenta para confirmarlo: guarda una foto como prueba.' }
+  }
+  return conCuenta
+    ? { icono: 'info', color: 'brown-6', texto: 'Cuando el comprador toque «Ya me llegó» en su cuenta, el envío pasa solo a Entregado y te avisamos en la campana.' }
+    : { icono: 'info', color: 'brown-6', texto: 'Este comprador no tiene cuenta: cuando te avise que le llegó, agrega el estado «Entregado» con una foto de los sacos.' }
+}
+const misFotos = c => (c?.fotos_entrega || []).filter(f => f.subida_por === 'cooperativa').length
+
+const dlgFotos = ref(false)
+const loteFotos = ref(null)
+const fotosNuevas = ref([])
+const subiendoFotos = ref(false)
+const errorFotos = ref('')
+function abrirDialogoFotos (c) {
+  loteFotos.value = c
+  fotosNuevas.value = []
+  errorFotos.value = ''
+  dlgFotos.value = true
+}
+// Sube y las suma a la lista (que se pudo haber puesto al día mientras tanto)
+async function mandarFotos (loteId, fotos) {
+  const r = await subirFotos(`/administrador/lotes/${loteId}/fotos-entrega`, fotos)
+  const lote = admin.lotesExportados.find(c => c.id === loteId)
+  if (lote) {
+    const tenia = lote.fotos_entrega || []
+    lote.fotos_entrega = [...tenia, ...r.subidas.filter(s => !tenia.some(f => f.id === s.id))]
+    if (loteFotos.value?.id === loteId) loteFotos.value = lote
+  }
+  return r
+}
+async function subirFotosNuevas () {
+  subiendoFotos.value = true
+  errorFotos.value = ''
+  const { subidas, faltan, error } = await mandarFotos(loteFotos.value.id, fotosNuevas.value)
+  subiendoFotos.value = false
+  fotosNuevas.value = faltan
+  if (error) {
+    const motivo = error.response?.data?.message || 'Revisa tu conexión.'
+    errorFotos.value = `${subidas.length ? `Se subieron ${subidas.length}, pero falta${faltan.length === 1 ? '' : 'n'} ${faltan.length}. ` : 'No se pudo subir. '}${motivo}`
+    return
+  }
+  $q.notify({ type: 'positive', icon: 'photo_camera', message: subidas.length === 1 ? 'Foto subida.' : `${subidas.length} fotos subidas.` })
+  dlgFotos.value = false
+}
+
 const dlgEnvio = ref(false)
+const fotosEnvio = ref([])
 const guardandoEnvio = ref(false)
 const loteSeleccionado = ref(null)
 const formEnvio = ref({ estado: 'listo_transporte', fecha: hoyISO(), nota: '', lugar: '', lat: null, lng: null, medio: 'camion' })
@@ -725,6 +832,14 @@ const centroDialogo = computed(() => {
   return Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : [-16.5, -66.5]
 })
 
+// Entregado y todavía sin ninguna etapa por mar: lo último que hizo fue el viaje en barco
+function alElegirEstado (estado) {
+  const c = loteSeleccionado.value
+  if (estado === 'entregado' && c?.exportacion?.medio_transporte === 'barco' && !c.envios.some(e => tramosDe(e).some(t => t.medio === 'barco'))) {
+    formEnvio.value.medio = 'barco'
+  }
+}
+
 async function abrirDialogoEnvio (c) {
   loteSeleccionado.value = c
   const siguiente = { null: 'listo_transporte', listo_transporte: 'en_transito', en_transito: 'en_aduana', en_aduana: 'entregado' }
@@ -734,6 +849,7 @@ async function abrirDialogoEnvio (c) {
   }
   mapaEnvio = null
   pinEnvio = null
+  fotosEnvio.value = []
   dlgEnvio.value = true
   // Si todavia no se habia pedido, se pregunta al servidor por donde va (camion o barco)
   if (!seguimientos[c.id] && c.exportacion?.medio_transporte === 'barco') {
@@ -781,7 +897,17 @@ async function guardarEnvio () {
     if (lote.exportacion?.medio_transporte !== 'barco') delete datos.medio
     const { envio } = await admin.agregarEstadoEnvio(lote.id, datos)
     delete seguimientos[lote.id]
-    $q.notify({ type: 'positive', message: envio?.distancia_km ? `Estado agregado · ${textoTramo(envio)}.` : 'Estado de envío agregado.' })
+    const recorrido = tramosDe(envio).map(textoTramo).join(' + ')
+    $q.notify({ type: 'positive', message: recorrido ? `Estado agregado · ${recorrido}.` : 'Estado de envío agregado.' })
+    if (datos.estado === 'entregado' && fotosEnvio.value.length) {
+      const { faltan, error } = await mandarFotos(lote.id, fotosEnvio.value)
+      if (error) {
+        $q.notify({
+          type: 'warning', timeout: 9000,
+          message: `El estado quedó guardado, pero no se ${faltan.length === 1 ? 'subió 1 foto' : `subieron ${faltan.length} fotos`}: ${error.response?.data?.message || 'revisa tu conexión.'} Súbela desde «Subir foto de la entrega».`
+        })
+      }
+    }
     dlgEnvio.value = false
   } catch (err) {
     $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo agregar el estado.' })
@@ -840,7 +966,7 @@ async function enviarWhatsapp (c) {
   try {
     const token = await tokenDe(c)
     if (!token) throw new Error()
-    const texto = `Hola, para el envío del lote ${c.codigo_trazabilidad} abre este enlace en tu celular y toca "Empezar a compartir mi ubicación". Déjalo abierto durante el viaje: ${urlChofer(token)}`
+    const texto = `Hola, para el envío del lote ${c.codigo_trazabilidad} abre este enlace en tu celular y toca "Empezar a compartir mi ubicación". Déjalo abierto durante el viaje. Al entregar el café, desde ahí mismo mandas la foto de los sacos: ${urlChofer(token)}`
     const url = `https://wa.me/?text=${encodeURIComponent(texto)}`
     if (ventana) {
       ventana.opener = null
@@ -939,9 +1065,32 @@ function eliminarDocumento (c, d) {
 
 alCambiarDatos(() => Promise.all([admin.cargarLotesExportados(), admin.cargarLotesParaExportar()]))
 
+// Desde la campana llega con ?ver=ID: se abre ese lote y se baja hasta él
+const abiertos = reactive({})
+async function verLote () {
+  const id = Number(route.query.ver)
+  if (!id) return
+  // Se limpia la dirección: así otro aviso del mismo lote vuelve a funcionar
+  await router.replace({ query: {} }).catch(() => {})
+  if (!admin.lotesExportados.some(c => c.id === id)) await admin.cargarLotesExportados().catch(() => {})
+  if (!admin.lotesExportados.some(c => c.id === id)) {
+    $q.notify({ type: 'warning', message: 'Ese lote ya no está en la lista de exportados.' })
+    return
+  }
+  abiertos[id] = true
+  // Recién cuando terminó de abrirse; además, al limpiar la dirección el
+  // sistema sube solo hasta arriba y le ganaba a esta bajada
+  setTimeout(() => document.getElementById(`lote-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350)
+}
+watch(() => route.query.ver, verLote)
+
 onMounted(async () => {
-  admin.cargarLotesExportados()
+  const exportados = admin.cargarLotesExportados().catch(() => {})
   await admin.cargarLotesParaExportar().catch(() => {})
+  if (route.query.ver) {
+    await exportados
+    verLote()
+  }
   // Viene de "Venderle" en Pedidos: se abre la autorización de ese lote con su comprador
   const loteId = Number(route.query.lote)
   if (loteId) {
@@ -971,6 +1120,17 @@ onMounted(async () => {
 .llegada--mal {
   background: rgba(198, 40, 40, 0.1);
   color: #b71c1c;
+}
+.lote-exportado {
+  scroll-margin-top: 76px; /* que no quede tapado por la barra de arriba */
+}
+.entrega__estado {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.entrega__estado .q-icon {
+  margin-top: 1px;
 }
 .enlace-pedidos {
   text-decoration: none;
@@ -1005,5 +1165,22 @@ onMounted(async () => {
   margin-bottom: 4px;
   font-weight: 600;
   color: #4a3a2a;
+}
+html[data-tema="oscuro"] .destino,
+html[data-tema="oscuro"] .seccion {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(224, 168, 74, 0.25);
+}
+html[data-tema="oscuro"] .destino__fila,
+html[data-tema="oscuro"] .seccion__titulo {
+  color: #f0dfc0;
+}
+html[data-tema="oscuro"] .llegada--bien {
+  background: rgba(102, 187, 106, 0.14);
+  color: #a5d6a7;
+}
+html[data-tema="oscuro"] .llegada--mal {
+  background: rgba(239, 83, 80, 0.16);
+  color: #ef9a9a;
 }
 </style>

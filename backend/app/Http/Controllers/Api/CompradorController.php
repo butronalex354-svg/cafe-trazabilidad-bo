@@ -14,6 +14,7 @@ use App\Models\DocumentoExportacion;
 use App\Models\Parcela;
 use App\Models\PedidoCompra;
 use App\Models\Reclamo;
+use App\Services\Entrega\ConfirmarEntrega;
 use App\Support\AvisosComprador;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -31,6 +32,8 @@ use OpenApi\Attributes as OA;
  */
 class CompradorController extends Controller
 {
+    private const HORAS_PARA_DESHACER = 48;
+
     private function comprador(Request $request): Comprador
     {
         $usuario = $request->user();
@@ -357,6 +360,7 @@ class CompradorController extends Controller
                 'controlesCalidad:id,cosecha_id,puntaje_taza,notas_cata,criba,humedad',
                 'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id'),
                 'documentos' => fn ($q) => $q->orderBy('id'),
+                'fotosEntrega' => fn ($q) => $q->orderBy('id'),
                 // solo los reclamos que hizo este comprador
                 'reclamos' => fn ($q) => $q->where('comprador_id', $comprador->id)->orderByDesc('id'),
             ])
@@ -376,7 +380,7 @@ class CompradorController extends Controller
 
     #[OA\Put(
         path: '/comprador/compras/{id}/recibido',
-        summary: '"Lo recibí": cómo llegó el café y qué puntaje le dio el comprador',
+        summary: '"Ya me llegó": cómo llegó el café y qué puntaje le dio; el envío pasa solo a Entregado',
         tags: ['Comprador'],
         security: [['sanctum' => []]],
         parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'), description: 'ID del lote')],
@@ -384,20 +388,35 @@ class CompradorController extends Controller
             required: ['llegada'],
             properties: [
                 new OA\Property(property: 'llegada', type: 'string', enum: ['bien', 'con_problemas']),
+                new OA\Property(property: 'fecha', type: 'string', format: 'date', nullable: true, description: 'El día en que llegó (hoy si no se indica)'),
                 new OA\Property(property: 'puntaje', type: 'number', nullable: true, description: 'Su puntaje SCA (0 a 100)'),
                 new OA\Property(property: 'comentario', type: 'string', nullable: true, description: 'Obligatorio si llegó con problemas (se vuelve un reclamo)'),
             ]
         )),
         responses: [new OA\Response(response: 200, description: 'Guardado'), new OA\Response(response: 404, description: 'No es un lote tuyo')]
     )]
-    public function recibido(Request $request, int $id)
+    public function recibido(Request $request, int $id, ConfirmarEntrega $entrega)
     {
+        $comprador = $this->comprador($request);
+        $cosecha = Cosecha::with(['exportacion', 'parcela'])->whereHas('exportacion', fn ($q) => $q->where('comprador_id', $comprador->id))->find($id);
+        if (! $cosecha) {
+            return response()->json(['message' => self::t('Ese lote no es una compra tuya.', 'That lot is not one of your purchases.')], 404);
+        }
+
+        // Un dia de margen a cada lado: en el pais del comprador puede ser otra fecha
+        $zona = config('app.zona_local');
+        $desde = ($cosecha->exportacion->created_at ?? now()->subYears(5))->copy()->setTimezone($zona)->subDay()->toDateString();
+        $hasta = now($zona)->addDay()->toDateString();
         $validator = Validator::make($request->all(), [
             'llegada' => 'required|in:bien,con_problemas',
+            'fecha' => "nullable|date_format:Y-m-d|after_or_equal:{$desde}|before_or_equal:{$hasta}",
             'puntaje' => 'nullable|numeric|min:0|max:100',
             'comentario' => 'nullable|required_if:llegada,con_problemas|string|max:1000',
         ], [
             'llegada.required' => self::t('Dinos si llegó bien o con problemas.', 'Tell us whether it arrived well or with problems.'),
+            'fecha.date_format' => self::t('Revisa el día en que llegó.', 'Check the day it arrived.'),
+            'fecha.after_or_equal' => self::t('No pudo llegar antes de que se autorizara el envío.', 'It could not arrive before the shipment was authorized.'),
+            'fecha.before_or_equal' => self::t('El día en que llegó no puede ser futuro.', 'The arrival day cannot be in the future.'),
             'comentario.required_if' => self::t('Cuéntanos qué problema tuvo.', 'Tell us what the problem was.'),
             'puntaje.max' => self::t('El puntaje va de 0 a 100.', 'The score goes from 0 to 100.'),
             'puntaje.min' => self::t('El puntaje va de 0 a 100.', 'The score goes from 0 to 100.'),
@@ -406,23 +425,22 @@ class CompradorController extends Controller
             return self::error($validator);
         }
 
-        $comprador = $this->comprador($request);
-        $cosecha = Cosecha::with('exportacion')->whereHas('exportacion', fn ($q) => $q->where('comprador_id', $comprador->id))->find($id);
-        if (! $cosecha) {
-            return response()->json(['message' => self::t('Ese lote no es una compra tuya.', 'That lot is not one of your purchases.')], 404);
-        }
-
         $usuario = $request->user();
-        DB::transaction(function () use ($request, $cosecha, $comprador, $usuario) {
-            $cosecha->exportacion->update([
-                'recibido_el' => $cosecha->exportacion->recibido_el ?? now(),
+        $camino = $entrega->camino($cosecha);
+        [$primeraVez, $entregadoSolo] = DB::transaction(function () use ($request, $cosecha, $comprador, $usuario, $entrega, $camino) {
+            $envio = $entrega->confirmar($cosecha, $request->input('fecha'), $camino);
+            $x = $cosecha->exportacion->refresh();
+            $antes = [$x->recibido_el, $x->llegada, $x->comentario_comprador];
+            $x->update([
+                'recibido_el' => $x->recibido_el ?? now(),
                 'llegada' => $request->llegada,
                 'puntaje_comprador' => $request->input('puntaje'),
                 'comentario_comprador' => $request->input('comentario') ?: null,
             ]);
 
-            // Si llego con problemas, la cooperativa lo ve como un reclamo
-            if ($request->llegada === 'con_problemas') {
+            // Si llego con problemas, la cooperativa lo ve como un reclamo (uno
+            // solo, aunque despues cambie el puntaje o agregue fotos)
+            if ($request->llegada === 'con_problemas' && ($antes[1] !== 'con_problemas' || $antes[2] !== $request->comentario)) {
                 Reclamo::create([
                     'cosecha_id' => $cosecha->id,
                     'comprador_id' => $comprador->id,
@@ -433,14 +451,26 @@ class CompradorController extends Controller
                     'created_at' => now(),
                 ]);
             }
+
+            return [$antes[0] === null, $envio->wasRecentlyCreated];
         });
 
         Auditoria::registrar($usuario->id, $usuario->id, 'cafe_recibido',
             "{$usuario->nombre} dijo que el lote {$cosecha->codigo_trazabilidad} llegó " . ($request->llegada === 'bien' ? 'bien' : 'con problemas') . '.',
             ['lote' => $cosecha->codigo_trazabilidad, 'valores' => array_values(array_filter([
+                $entregadoSolo ? ['campo' => 'Estado del envío', 'valor' => 'Pasó a Entregado con esta confirmación'] : null,
                 $request->filled('puntaje') ? ['campo' => 'Su puntaje', 'valor' => self::numero((float) $request->puntaje)] : null,
                 $request->filled('comentario') ? ['campo' => 'Comentario', 'valor' => $request->comentario] : null,
             ]))]);
+
+        if ($primeraVez) {
+            AvisosComprador::aLosAdministradores(
+                'El comprador confirmó la entrega',
+                "{$comprador->nombreParaMostrar()} dice que el lote {$cosecha->codigo_trazabilidad} le llegó "
+                    . ($request->llegada === 'bien' ? 'bien.' : "con problemas: \"{$request->comentario}\""),
+                $request->llegada === 'bien' ? "/administrador/exportacion?ver={$cosecha->id}" : '/administrador/reclamos'
+            );
+        }
 
         return response()->json([
             'message' => $request->llegada === 'bien'
@@ -448,6 +478,46 @@ class CompradorController extends Controller
                 : self::t('Gracias. Tu reclamo le llegó a la cooperativa; te responde por aquí.', 'Thank you. Your claim reached the cooperative; they will reply here.'),
             'exportacion' => $cosecha->exportacion->fresh(),
         ]);
+    }
+
+    #[OA\Delete(
+        path: '/comprador/compras/{id}/recibido',
+        summary: '"Me equivoqué, todavía no llegó": quita la confirmación (hasta 2 días después)',
+        tags: ['Comprador'],
+        security: [['sanctum' => []]],
+        parameters: [new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'))],
+        responses: [new OA\Response(response: 200, description: 'El envío vuelve a como estaba'), new OA\Response(response: 422, description: 'No estaba confirmado o ya pasó el plazo')]
+    )]
+    public function deshacerRecibido(Request $request, int $id, ConfirmarEntrega $entrega)
+    {
+        $comprador = $this->comprador($request);
+        $cosecha = Cosecha::with('exportacion')->whereHas('exportacion', fn ($q) => $q->where('comprador_id', $comprador->id))->find($id);
+        if (! $cosecha) {
+            return response()->json(['message' => self::t('Ese lote no es una compra tuya.', 'That lot is not one of your purchases.')], 404);
+        }
+        $recibido = $cosecha->exportacion->recibido_el;
+        if (! $recibido) {
+            return response()->json(['message' => self::t('Todavía no habías confirmado que llegó.', 'You had not confirmed the arrival yet.')], 422);
+        }
+        if ($recibido->lt(now()->subHours(self::HORAS_PARA_DESHACER))) {
+            return response()->json(['message' => self::t(
+                'Ya pasaron más de 2 días. Si hubo un error, escríbele a la cooperativa con "Tengo un problema".',
+                'More than 2 days have passed. If there was a mistake, write to the cooperative with "I have a problem".'
+            )], 422);
+        }
+
+        $usuario = $request->user();
+        DB::transaction(function () use ($cosecha, $entrega) {
+            $entrega->deshacer($cosecha);
+            $cosecha->exportacion->update(['recibido_el' => null, 'llegada' => null, 'puntaje_comprador' => null, 'comentario_comprador' => null]);
+            $cosecha->fotosEntrega()->where('subida_por', 'comprador')->get()->each->delete();
+        });
+
+        Auditoria::registrar($usuario->id, $usuario->id, 'deshacer_recibido',
+            "{$usuario->nombre} corrigió: el lote {$cosecha->codigo_trazabilidad} todavía no le llegó.",
+            ['lote' => $cosecha->codigo_trazabilidad]);
+
+        return response()->json(['message' => self::t('Listo: quitamos tu confirmación. Cuando te llegue, avísanos por aquí.', 'Done: we removed your confirmation. When it arrives, tell us here.')]);
     }
 
     #[OA\Post(

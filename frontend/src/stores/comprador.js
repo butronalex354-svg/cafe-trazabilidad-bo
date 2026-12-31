@@ -115,13 +115,22 @@ export const useCompradorStore = defineStore('comprador', {
       }
     },
 
-    // "Lo recibí": llegada = 'bien' | 'con_problemas'
-    async recibido (loteId, { llegada, puntaje = null, comentario = '' }) {
+    // "Ya me llegó": llegada = 'bien' | 'con_problemas'. El envío pasa solo a
+    // Entregado; fecha es el día en que llegó (hoy si no se dice)
+    async recibido (loteId, { llegada, fecha = null, puntaje = null, comentario = '' }) {
       const { data } = await api.put(`/comprador/compras/${loteId}/recibido`, {
         llegada,
+        fecha: fecha || null,
         puntaje: puntaje === '' ? null : puntaje,
         comentario: comentario || null
       })
+      await this.cargarCompras()
+      return data
+    },
+
+    // "Me equivoqué, todavía no llegó" (hasta 2 días después)
+    async deshacerRecibido (loteId) {
+      const { data } = await api.delete(`/comprador/compras/${loteId}/recibido`)
       await this.cargarCompras()
       return data
     },
