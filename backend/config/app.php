@@ -67,6 +67,9 @@ return [
 
     'timezone' => 'UTC',
 
+    // Railway define esta variable en sus servidores (ver IpDelVisitante)
+    'en_railway' => (bool) env('RAILWAY_ENVIRONMENT_NAME', env('RAILWAY_ENVIRONMENT', false)),
+
     // Zona horaria de los usuarios (Bolivia, UTC-4). Las horas se siguen
     // guardando en UTC, pero las fechas "de hoy" (diagnostico, alerta,
     // inventario, etc.) se calculan con esta zona: con UTC, despues de las

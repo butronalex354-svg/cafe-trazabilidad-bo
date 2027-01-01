@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Api\Concerns\CuidaLotes;
 use App\Http\Controllers\Api\Concerns\ResuelveProductorAutenticado;
 use App\Http\Controllers\Api\Concerns\ValidaFechas;
 use App\Http\Controllers\Controller;
@@ -13,7 +14,10 @@ use OpenApi\Attributes as OA;
 
 class CosechaController extends Controller
 {
-    use ResuelveProductorAutenticado, ValidaFechas;
+    use CuidaLotes, ResuelveProductorAutenticado, ValidaFechas;
+
+    /** 500 toneladas: mas que eso es un error al escribir (y no entra en la base). */
+    private const MAXIMO_KG = 500000;
 
     /**
      * RF03: listar las cosechas (lotes) del productor autenticado.
@@ -32,8 +36,8 @@ class CosechaController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $cosechas = Cosecha::whereHas('parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->when($request->filled('parcela_id'), function ($q) use ($request) {
                 $q->where('parcela_id', $request->integer('parcela_id'));
             })
@@ -73,7 +77,7 @@ class CosechaController extends Controller
             'parcela_id' => 'required|integer',
             // Fecha exacta AAAA-MM-DD y nunca futura (ver ValidaFechas).
             'fecha' => $this->reglaFechaPasada(),
-            'cantidad' => 'required|numeric|min:0.01',
+            'cantidad' => 'required|numeric|min:0.01|max:' . self::MAXIMO_KG,
             'variedad_cafe' => 'required|string|max:100',
         ], $this->mensajesFecha());
 
@@ -121,12 +125,16 @@ class CosechaController extends Controller
         $validator = Validator::make($request->all(), [
             // Fecha exacta AAAA-MM-DD y nunca futura (ver ValidaFechas).
             'fecha' => $this->reglaFechaPasada(),
-            'cantidad' => 'required|numeric|min:0.01',
+            'cantidad' => 'required|numeric|min:0.01|max:' . self::MAXIMO_KG,
             'variedad_cafe' => 'required|string|max:100',
         ], $this->mensajesFecha());
 
         if ($validator->fails()) {
             return $this->respuestaInvalida($validator);
+        }
+
+        if ($error = $this->errorSiYaSeVerifico($cosecha)) {
+            return $error;
         }
 
         // La cosecha no puede quedar despues de lo que ya se hizo con el lote.
@@ -140,9 +148,30 @@ class CosechaController extends Controller
                 . $this->formatoCorto($primera) . ').');
         }
 
-        $cosecha->update($validator->validated());
+        // Los kilos del lote y los del inventario van juntos: lo que ya salio del
+        // almacen no vuelve, y no se puede quedar con menos de lo que ya salio.
+        $kg = (float) $validator->validated()['cantidad'];
+        $pesoMayor = max((float) $cosecha->kg_pergamino, (float) $cosecha->kg_oro);
+        if ($kg < $pesoMayor) {
+            return response()->json(['message' => "La cosecha no puede pesar menos que su café ya beneficiado ({$pesoMayor} kg)."], 422);
+        }
+        $error = DB::transaction(function () use ($cosecha, $kg, $validator) {
+            $inventario = $cosecha->inventario()->lockForUpdate()->first();
+            if ($inventario) {
+                $salio = round((float) $cosecha->cantidad - (float) $inventario->cantidad_disponible, 2);
+                if ($kg < $salio) {
+                    return response()->json(['message' => "Ya salieron {$salio} kg de este lote: la cosecha no puede ser menor."], 422);
+                }
+                if ($kg !== (float) $cosecha->cantidad) {
+                    $inventario->update(['cantidad_disponible' => round($kg - $salio, 2), 'fecha_actualizacion' => $this->hoyLocal()]);
+                }
+            }
+            $cosecha->update($validator->validated());
 
-        return response()->json($cosecha->fresh());
+            return null;
+        });
+
+        return $error ?? response()->json($cosecha->fresh());
     }
 
     /**
@@ -174,14 +203,28 @@ class CosechaController extends Controller
 
         $validator = Validator::make($request->all(), [
             'tipo_proceso' => 'nullable|in:lavado,natural,honey',
-            'kg_pergamino' => 'nullable|numeric|min:0.01',
-            'kg_oro' => 'nullable|numeric|min:0.01',
+            'kg_pergamino' => 'nullable|numeric|min:0.01|max:' . self::MAXIMO_KG,
+            'kg_oro' => 'nullable|numeric|min:0.01|max:' . self::MAXIMO_KG,
         ], [
             'tipo_proceso.in' => 'El beneficio puede ser lavado, natural o honey.',
         ]);
 
         if ($validator->fails()) {
             return $this->respuestaInvalida($validator);
+        }
+
+        // Del lote verificado solo se completa lo que faltaba (por ejemplo, el
+        // peso en oro despues del trillado); lo que ya se reviso queda igual.
+        foreach (['tipo_proceso', 'kg_pergamino', 'kg_oro'] as $campo) {
+            $antes = $cosecha->$campo;
+            $nuevo = $request->filled($campo) ? $request->input($campo) : null;
+            $cambia = $antes !== null && ($campo === 'tipo_proceso' ? $antes !== $nuevo : $nuevo === null || (float) $antes !== (float) $nuevo);
+            if ($cambia && ($error = $this->errorSiYaSeVerifico($cosecha, 'cambiar'))) {
+                return $error;
+            }
+        }
+        if ($error = $this->errorSiYaSeExporto($cosecha)) {
+            return $error;
         }
 
         // Cada paso pierde peso: el pergamino pesa menos que la cereza y el oro menos que el pergamino
@@ -223,6 +266,10 @@ class CosechaController extends Controller
             return response()->json(['message' => 'Cosecha no encontrada.'], 404);
         }
 
+        if ($error = $this->errorSiYaSeVerifico($cosecha) ?? $this->errorSiLoPidieron($cosecha)) {
+            return $error;
+        }
+
         $cosecha->delete();
 
         return response()->json(['message' => 'Cosecha eliminada.']);
@@ -231,8 +278,8 @@ class CosechaController extends Controller
     private function cosechaPropia(int $productorId, int $cosechaId): ?Cosecha
     {
         return Cosecha::whereHas('parcela', function ($q) use ($productorId) {
-                $q->where('productor_id', $productorId);
-            })
+            $q->where('productor_id', $productorId);
+        })
             ->find($cosechaId);
     }
 }

@@ -60,16 +60,37 @@ class GoogleAuthController extends Controller
             return redirect("{$frontend}/#/login?google_error=fallo");
         }
 
+        // Sin un correo comprobado por Google no se sabe de quien es la cuenta
+        $correo = (string) $googleUser->getEmail();
+        $datos = (array) ($googleUser->user ?? []);
+        $comprobado = $datos['email_verified'] ?? $datos['verified_email'] ?? true;
+        if (! $googleUser->getId() || $correo === '' || ! filter_var($comprobado, FILTER_VALIDATE_BOOLEAN)) {
+            return redirect("{$frontend}/#/login?google_error=sin_correo");
+        }
+
         $usuario = User::where('google_id', $googleUser->getId())->first();
+        $claveVieja = false;
 
         if (! $usuario) {
-            $usuario = User::where('email', $googleUser->getEmail())->first();
+            $usuario = User::where('email', $correo)->first();
 
             if ($usuario) {
                 // Cuenta que ya existia con email+password: se vincula, sin
                 // tocar su estado actual (si ya estaba aprobada, sigue
                 // aprobada; si estaba pendiente/rechazada, sigue igual).
-                $usuario->update(['google_id' => $googleUser->getId()]);
+                $cambios = ['google_id' => $googleUser->getId()];
+
+                // Una cuenta de comprador se crea sin comprobar el correo: pudo
+                // hacerla otra persona con un correo que no es suyo. Google ya
+                // dijo quien es la dueña, asi que la contraseña y las sesiones
+                // de antes dejan de servir (puede crear otra en Ajustes). A las
+                // demas cuentas las reviso el Administrador.
+                if ($usuario->rol === 'comprador' && $usuario->password) {
+                    $cambios['password'] = null;
+                    $usuario->tokens()->delete();
+                    $claveVieja = true;
+                }
+                $usuario->update($cambios);
             }
         }
 
@@ -81,7 +102,7 @@ class GoogleAuthController extends Controller
             // y el Administrador la acepta.
             $usuario = DB::transaction(function () use ($googleUser) {
                 $usuario = User::create([
-                    'nombre' => $googleUser->getName() ?: $googleUser->getEmail(),
+                    'nombre' => mb_substr($googleUser->getName() ?: $googleUser->getEmail(), 0, 150),
                     'email' => $googleUser->getEmail(),
                     'google_id' => $googleUser->getId(),
                     'rol' => 'comprador',
@@ -100,6 +121,6 @@ class GoogleAuthController extends Controller
         $token = $usuario->createToken('auth_token')->plainTextToken;
         $usuario->forceFill(['ultimo_ingreso' => now()])->saveQuietly();
 
-        return redirect("{$frontend}/#/auth/google/callback?token={$token}");
+        return redirect("{$frontend}/#/auth/google/callback?token={$token}" . ($claveVieja ? '&clave=vieja' : ''));
     }
 }

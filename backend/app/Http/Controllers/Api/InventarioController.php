@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Alerta;
 use App\Models\Inventario;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use OpenApi\Attributes as OA;
 
@@ -34,8 +35,8 @@ class InventarioController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $inventario = Inventario::whereHas('cosecha.parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->when($request->filled('parcela_id'), function ($q) use ($request) {
                 $q->whereHas('cosecha', function ($q2) use ($request) {
                     $q2->where('parcela_id', $request->integer('parcela_id'));
@@ -80,8 +81,8 @@ class InventarioController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $inventario = Inventario::whereHas('cosecha.parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->find($id);
 
         if (! $inventario) {
@@ -108,9 +109,9 @@ class InventarioController extends Controller
         // input() para tener un string real.
         $nuevoEstado = $request->input('estado');
 
+        // Solo cambia el estado: lo que ya salio del almacen no vuelve a aparecer.
         $inventario->update([
             'estado' => $nuevoEstado,
-            'cantidad_disponible' => $inventario->cosecha->cantidad,
             'fecha_actualizacion' => now(config('app.zona_local'))->toDateString(),
         ]);
 
@@ -135,8 +136,8 @@ class InventarioController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $inventario = Inventario::whereHas('cosecha.parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->find($id);
 
         if (! $inventario) {
@@ -144,8 +145,8 @@ class InventarioController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'stock_minimo' => 'nullable|numeric|min:0',
-            'stock_maximo' => 'nullable|numeric|min:0|gte:stock_minimo',
+            'stock_minimo' => 'nullable|numeric|min:0|max:1000000',
+            'stock_maximo' => ['nullable', 'numeric', 'min:0', 'max:1000000', ...($request->filled('stock_minimo') ? ['gte:stock_minimo'] : [])],
         ]);
 
         if ($validator->fails()) {
@@ -192,8 +193,8 @@ class InventarioController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $inventario = Inventario::whereHas('cosecha.parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->find($id);
 
         if (! $inventario) {
@@ -205,7 +206,7 @@ class InventarioController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'cantidad' => 'required|numeric|min:0.01',
+            'cantidad' => 'required|numeric|min:0.01|max:1000000',
         ]);
 
         if ($validator->fails()) {
@@ -215,16 +216,24 @@ class InventarioController extends Controller
             ], 422);
         }
 
+        // Con candado: dos salidas al mismo tiempo no pueden sacar el mismo cafe.
         $cantidadSalida = (float) $request->input('cantidad');
+        $inventario = DB::transaction(function () use ($inventario, $cantidadSalida) {
+            $actual = Inventario::whereKey($inventario->id)->lockForUpdate()->first();
+            if (! $actual || $actual->estado === 'exportado' || $cantidadSalida > (float) $actual->cantidad_disponible) {
+                return null;
+            }
+            $actual->update([
+                'cantidad_disponible' => round((float) $actual->cantidad_disponible - $cantidadSalida, 2),
+                'fecha_actualizacion' => now(config('app.zona_local'))->toDateString(),
+            ]);
 
-        if ($cantidadSalida > $inventario->cantidad_disponible) {
-            return response()->json(['message' => 'No podés sacar más stock del que tenés disponible.'], 422);
+            return $actual;
+        });
+
+        if (! $inventario) {
+            return response()->json(['message' => 'No puedes sacar más café del que tienes disponible.'], 422);
         }
-
-        $inventario->update([
-            'cantidad_disponible' => $inventario->cantidad_disponible - $cantidadSalida,
-            'fecha_actualizacion' => now(config('app.zona_local'))->toDateString(),
-        ]);
 
         $this->verificarDesabastecimiento($inventario);
 

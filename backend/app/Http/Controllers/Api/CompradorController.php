@@ -34,12 +34,27 @@ class CompradorController extends Controller
 {
     private const HORAS_PARA_DESHACER = 48;
 
+    private const KG_POR_QQ = 46;
+
     private function comprador(Request $request): Comprador
     {
         $usuario = $request->user();
 
         // Una cuenta de comprador siempre tiene su registro (por si se creo a mano)
         return $usuario->comprador ?? Comprador::create(['usuario_id' => $usuario->id]);
+    }
+
+    /**
+     * Lo que se hace "de a uno" por comprador: si llegan dos peticiones iguales
+     * a la vez, la segunda espera y ya ve lo que guardo la primera.
+     */
+    private function deAUno(Comprador $comprador, \Closure $tarea)
+    {
+        return DB::transaction(function () use ($comprador, $tarea) {
+            Comprador::whereKey($comprador->id)->lockForUpdate()->first();
+
+            return $tarea();
+        });
     }
 
     /** El mensaje en el idioma de la pantalla del comprador */
@@ -112,7 +127,7 @@ class CompradorController extends Controller
             return self::error($validator);
         }
 
-        $tipo = $request->input('tipo', 'compra');
+        $tipo = $request->input('tipo') ?: 'compra';
         $cosecha = Cosecha::with(['verificacion', 'inventario'])->where('codigo_trazabilidad', $request->codigo)->first();
         if (! $cosecha) {
             return response()->json(['message' => self::t('No se encontró ningún lote con ese código.', 'No lot was found with that code.')], 404);
@@ -124,27 +139,39 @@ class CompradorController extends Controller
             return response()->json(['message' => self::t('Este lote ya se vendió.', 'This lot has already been sold.')], 422);
         }
 
+        $hayQq = (float) $cosecha->inventario->cantidad_disponible / self::KG_POR_QQ;
+        // (medio quintal se acepta siempre: es lo minimo que se puede pedir)
+        if ($tipo === 'compra' && (float) $request->input('cantidad_qq') > max(0.5, round($hayQq, 2))) {
+            return response()->json(['message' => self::t(
+                'De este lote quedan ' . self::numero($hayQq) . ' quintales: no puedes pedir más.',
+                'This lot has ' . self::numero($hayQq) . ' quintals left: you cannot request more.'
+            )], 422);
+        }
+
         $comprador = $this->comprador($request);
-        $abierto = PedidoCompra::where('comprador_id', $comprador->id)
-            ->where('cosecha_id', $cosecha->id)
-            ->where('tipo', $tipo)
-            ->whereIn('estado', $tipo === 'muestra' ? PedidoCompra::MUESTRA_ABIERTOS : PedidoCompra::ABIERTOS)
-            ->exists();
-        if ($abierto) {
+        // Un solo pedido aunque se toque dos veces el boton (o en dos pestañas)
+        $pedido = $this->deAUno($comprador, function () use ($comprador, $cosecha, $tipo, $request) {
+            $abierto = PedidoCompra::where('comprador_id', $comprador->id)
+                ->where('cosecha_id', $cosecha->id)
+                ->where('tipo', $tipo)
+                ->whereIn('estado', $tipo === 'muestra' ? PedidoCompra::MUESTRA_ABIERTOS : PedidoCompra::ABIERTOS)
+                ->exists();
+
+            return $abierto ? null : PedidoCompra::create([
+                'comprador_id' => $comprador->id,
+                'cosecha_id' => $cosecha->id,
+                'tipo' => $tipo,
+                'cantidad_qq' => $tipo === 'compra' ? $request->input('cantidad_qq') : null,
+                'direccion_envio' => $tipo === 'muestra' ? trim((string) $request->input('direccion_envio')) : null,
+                'mensaje' => $request->input('mensaje'),
+                'estado' => 'pendiente',
+            ]);
+        });
+        if (! $pedido) {
             return response()->json(['message' => $tipo === 'muestra'
                 ? self::t('Ya pediste una muestra de este lote. Mírala en "Mis pedidos".', 'You already asked for a sample of this lot. See it in "My requests".')
                 : self::t('Ya pediste este lote. Mira la respuesta en "Mis pedidos".', 'You already requested this lot. See the reply in "My requests".')], 422);
         }
-
-        $pedido = PedidoCompra::create([
-            'comprador_id' => $comprador->id,
-            'cosecha_id' => $cosecha->id,
-            'tipo' => $tipo,
-            'cantidad_qq' => $tipo === 'compra' ? $request->input('cantidad_qq') : null,
-            'direccion_envio' => $tipo === 'muestra' ? trim((string) $request->input('direccion_envio')) : null,
-            'mensaje' => $request->input('mensaje'),
-            'estado' => 'pendiente',
-        ]);
 
         $usuario = $request->user();
         Auditoria::registrar($usuario->id, $usuario->id, $tipo === 'muestra' ? 'pedir_muestra' : 'pedir_lote',
@@ -177,7 +204,7 @@ class CompradorController extends Controller
     public function aceptar(Request $request, int $id)
     {
         $comprador = $this->comprador($request);
-        $pedido = PedidoCompra::with(['cosecha.inventario'])->where('comprador_id', $comprador->id)->find($id);
+        $pedido = PedidoCompra::with(['cosecha.inventario', 'cosecha.verificacion'])->where('comprador_id', $comprador->id)->find($id);
 
         if (! $pedido) {
             return response()->json(['message' => self::t('Ese pedido no existe.', 'That request does not exist.')], 404);
@@ -188,12 +215,23 @@ class CompradorController extends Controller
         if ($pedido->ofertaVencida()) {
             return response()->json(['message' => self::t('La oferta ya venció. Pide otra a la cooperativa con un mensaje nuevo.', 'The offer has expired. Ask the cooperative for a new one.')], 422);
         }
+        if ($pedido->cosecha?->verificacion?->estado !== 'verificado') {
+            return response()->json(['message' => self::t('Este café está otra vez en revisión. Te avisamos cuando puedas aceptar la oferta.', 'This coffee is under review again. We will let you know when you can accept the offer.')], 422);
+        }
         $inventario = $pedido->cosecha?->inventario;
         if (! $inventario || $inventario->estado === 'exportado' || (float) $inventario->cantidad_disponible <= 0) {
             return response()->json(['message' => self::t('Este lote ya se vendió.', 'This lot has already been sold.')], 422);
         }
 
-        $pedido->update(['estado' => 'aceptado', 'aceptado_el' => now()]);
+        // Solo si sigue siendo la misma oferta que vio: si la cooperativa la cambio o
+        // la cerro en ese instante (o se toco dos veces), no se acepta otra cosa.
+        $acepto = PedidoCompra::whereKey($pedido->id)->where('estado', 'ofertado')
+            ->where('respondido_el', $pedido->respondido_el)
+            ->update(['estado' => 'aceptado', 'aceptado_el' => now(), 'updated_at' => now()]);
+        if (! $acepto) {
+            return response()->json(['message' => self::t('La oferta acaba de cambiar. Mírala otra vez.', 'The offer has just changed. Please check it again.')], 422);
+        }
+        $pedido->refresh();
 
         $usuario = $request->user();
         $codigo = $pedido->cosecha?->codigo_trazabilidad;
@@ -411,7 +449,7 @@ class CompradorController extends Controller
         $hasta = now($zona)->addDay()->toDateString();
         $validator = Validator::make($request->all(), [
             'llegada' => 'required|in:bien,con_problemas',
-            'fecha' => "nullable|date_format:Y-m-d|after_or_equal:{$desde}|before_or_equal:{$hasta}",
+            'fecha' => "bail|nullable|string|date_format:Y-m-d|after_or_equal:{$desde}|before_or_equal:{$hasta}",
             'puntaje' => 'nullable|numeric|min:0|max:100',
             'comentario' => 'nullable|required_if:llegada,con_problemas|string|max:1000',
             'sacos_recibidos' => 'nullable|integer|min:0|max:100000',
@@ -722,15 +760,21 @@ class CompradorController extends Controller
         }
 
         $comprador = $this->comprador($request);
-        $existentes = AvisoCafe::where('comprador_id', $comprador->id)->get();
-        if ($existentes->count() >= AvisoCafe::MAXIMO_POR_COMPRADOR) {
+        $aviso = $this->deAUno($comprador, function () use ($comprador, $filtros) {
+            $existentes = AvisoCafe::where('comprador_id', $comprador->id)->get();
+
+            return match (true) {
+                $existentes->count() >= AvisoCafe::MAXIMO_POR_COMPRADOR => 'lleno',
+                $existentes->contains(fn (AvisoCafe $a) => self::mismosFiltros($a->filtros ?? [], $filtros)) => 'repetido',
+                default => AvisoCafe::create(['comprador_id' => $comprador->id, 'filtros' => $filtros, 'activo' => true]),
+            };
+        });
+        if ($aviso === 'lleno') {
             return response()->json(['message' => self::t('Ya tienes 10 avisos. Borra alguno para guardar otro.', 'You already have 10 alerts. Delete one to save another.')], 422);
         }
-        if ($existentes->contains(fn (AvisoCafe $a) => self::mismosFiltros($a->filtros ?? [], $filtros))) {
+        if ($aviso === 'repetido') {
             return response()->json(['message' => self::t('Ya tienes un aviso con esos mismos filtros.', 'You already have an alert with those filters.')], 422);
         }
-
-        $aviso = AvisoCafe::create(['comprador_id' => $comprador->id, 'filtros' => $filtros, 'activo' => true]);
 
         return response()->json([
             'message' => self::t('Listo: te avisamos (en la campana y por correo) cuando se verifique un café así.', 'Done: we will let you know (bell and email) when a coffee like this is verified.'),
@@ -887,11 +931,17 @@ class CompradorController extends Controller
         }
 
         $comprador = $this->comprador($request);
-        $mios = CafeGuardado::where('comprador_id', $comprador->id);
-        if (! (clone $mios)->where('cosecha_id', $cosecha->id)->exists() && $mios->count() >= CafeGuardado::MAXIMO_POR_COMPRADOR) {
+        $guardado = $this->deAUno($comprador, function () use ($comprador, $cosecha) {
+            $mios = CafeGuardado::where('comprador_id', $comprador->id);
+            if (! (clone $mios)->where('cosecha_id', $cosecha->id)->exists() && $mios->count() >= CafeGuardado::MAXIMO_POR_COMPRADOR) {
+                return null;
+            }
+
+            return CafeGuardado::firstOrCreate(['comprador_id' => $comprador->id, 'cosecha_id' => $cosecha->id]);
+        });
+        if (! $guardado) {
             return response()->json(['message' => self::t('Ya tienes 60 cafés guardados. Quita alguno para guardar otro.', 'You already have 60 saved coffees. Remove one to save another.')], 422);
         }
-        $guardado = CafeGuardado::firstOrCreate(['comprador_id' => $comprador->id, 'cosecha_id' => $cosecha->id]);
 
         return response()->json([
             'message' => self::t('Guardado. Lo encuentras en "Guardados".', 'Saved. You can find it in "Saved".'),

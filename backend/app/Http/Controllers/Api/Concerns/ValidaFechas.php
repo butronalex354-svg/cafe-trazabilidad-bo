@@ -29,13 +29,14 @@ trait ValidaFechas
      */
     protected function reglaFechaPasada(): string
     {
-        return 'required|date_format:Y-m-d|after_or_equal:2000-01-01|before_or_equal:' . $this->hoyLocal();
+        return 'bail|required|string|date_format:Y-m-d|after_or_equal:2000-01-01|before_or_equal:' . $this->hoyLocal();
     }
 
     protected function mensajesFecha(): array
     {
         return [
             'fecha.required' => 'Elige la fecha.',
+            'fecha.string' => 'La fecha no es válida (usa el formato AAAA-MM-DD).',
             'fecha.date_format' => 'La fecha no es válida (usa el formato AAAA-MM-DD).',
             'fecha.after_or_equal' => 'La fecha no puede ser anterior al año 2000.',
             'fecha.before_or_equal' => 'La fecha no puede ser futura: hoy es ' . $this->formatoCorto($this->hoyLocal()) . '.',

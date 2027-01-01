@@ -64,7 +64,7 @@ class CertificacionController extends Controller
             'nombre' => 'nullable|required_if:tipo,otra|string|max:120',
             'entidad' => 'required|string|max:120',
             'codigo' => 'nullable|string|max:80',
-            'vence_el' => 'nullable|date_format:Y-m-d',
+            'vence_el' => 'bail|nullable|string|date_format:Y-m-d|after_or_equal:2000-01-01|before_or_equal:2100-01-01',
             'archivo' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
         ], [
             'tipo.required' => 'Elige la certificación.',
@@ -83,7 +83,7 @@ class CertificacionController extends Controller
         $nombreArchivo = null;
         if ($request->hasFile('archivo')) {
             $archivo = $request->file('archivo');
-            $ruta = $archivo->storeAs(self::CARPETA, Str::random(40) . '.' . strtolower($archivo->getClientOriginalExtension()), 'public');
+            $ruta = $archivo->storeAs(self::CARPETA, Str::random(40) . '.' . $archivo->extension(), 'public');
             $nombreArchivo = mb_substr($archivo->getClientOriginalName(), 0, 200);
         }
 

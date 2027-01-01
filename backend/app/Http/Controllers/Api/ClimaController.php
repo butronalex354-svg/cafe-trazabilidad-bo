@@ -50,7 +50,7 @@ class ClimaController extends Controller
             ], 422);
         }
 
-        $respuesta = Http::timeout(10)->get('https://api.open-meteo.com/v1/forecast', [
+        $respuesta = rescue(fn () => Http::timeout(10)->get(config('services.clima.url'), [
             'latitude' => $coords['lat'],
             'longitude' => $coords['lng'],
             'current' => 'temperature_2m,relative_humidity_2m,precipitation_probability',
@@ -58,9 +58,9 @@ class ClimaController extends Controller
                 . 'precipitation_probability_max,precipitation_sum,windspeed_10m_max,uv_index_max,sunrise,sunset',
             'timezone' => 'auto',
             'forecast_days' => 7,
-        ]);
+        ]), null, false);
 
-        if (! $respuesta->successful()) {
+        if (! $respuesta?->successful()) {
             return response()->json([
                 'message' => 'No se pudo consultar el clima en este momento. Intenta de nuevo más tarde.',
             ], 502);

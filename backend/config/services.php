@@ -35,6 +35,11 @@ return [
         ],
     ],
 
+    // Pronostico del clima (Open-Meteo: gratis, sin clave)
+    'clima' => [
+        'url' => env('CLIMA_URL', 'https://api.open-meteo.com/v1/forecast'),
+    ],
+
     // Modulo 4 - Calidad (RF07): microservicio FastAPI con el modelo de IA
     // que diagnostica las fotos de las plantas de cafe.
     'ia' => [

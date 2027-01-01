@@ -2,6 +2,5 @@
 
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-});
+// Aqui solo vive la API: quien abra esta direccion va al sistema
+Route::get('/', fn () => redirect()->away(rtrim(config('services.google.frontend_url'), '/')));

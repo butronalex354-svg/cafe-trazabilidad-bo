@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Api\Concerns\CuidaLotes;
 use App\Http\Controllers\Api\Concerns\ResuelveProductorAutenticado;
 use App\Http\Controllers\Api\Concerns\ValidaFechas;
 use App\Http\Controllers\Controller;
@@ -13,7 +14,7 @@ use OpenApi\Attributes as OA;
 
 class EtapaProcesamientoController extends Controller
 {
-    use ResuelveProductorAutenticado, ValidaFechas;
+    use CuidaLotes, ResuelveProductorAutenticado, ValidaFechas;
 
     private function reglasValidacion(): array
     {
@@ -46,8 +47,8 @@ class EtapaProcesamientoController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $etapas = EtapaProcesamiento::whereHas('cosecha.parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->when($request->filled('cosecha_id'), function ($q) use ($request) {
                 $q->where('cosecha_id', $request->integer('cosecha_id'));
             })
@@ -100,15 +101,24 @@ class EtapaProcesamientoController extends Controller
             return response()->json(['message' => 'El lote indicado no existe o no te pertenece.'], 422);
         }
 
+        // A un lote verificado se le pueden agregar etapas (trillado, envasado...), no cambiar las revisadas
+        if ($error = $this->errorSiYaSeExporto($cosecha)) {
+            return $error;
+        }
+
         if ($error = $this->errorAntesDeCosecha($request->fecha, $cosecha)) {
             return $error;
         }
 
-        $etapa = EtapaProcesamiento::create($request->only([
-            'cosecha_id', 'etapa', 'fecha', 'duracion_horas', 'responsable', 'observaciones',
-        ]));
+        return $this->deAUnoPorLote($cosecha->id, function () use ($request, $cosecha) {
+            if (EtapaProcesamiento::where('cosecha_id', $cosecha->id)->where('etapa', $request->etapa)->exists()) {
+                return response()->json(['message' => 'Esa etapa ya está registrada en este lote.'], 422);
+            }
 
-        return response()->json($etapa, 201);
+            return response()->json(EtapaProcesamiento::create($request->only([
+                'cosecha_id', 'etapa', 'fecha', 'duracion_horas', 'responsable', 'observaciones',
+            ])), 201);
+        });
     }
 
     /**
@@ -146,8 +156,16 @@ class EtapaProcesamientoController extends Controller
             return response()->json(['message' => 'El lote indicado no existe o no te pertenece.'], 422);
         }
 
+        if ($error = $this->errorSiYaSeVerifico($etapa->cosecha) ?? $this->errorSiYaSeVerifico($cosecha, 'cambiar')) {
+            return $error;
+        }
+
         if ($error = $this->errorAntesDeCosecha($request->fecha, $cosecha)) {
             return $error;
+        }
+
+        if (EtapaProcesamiento::where('cosecha_id', $cosecha->id)->where('etapa', $request->etapa)->whereKeyNot($etapa->id)->exists()) {
+            return response()->json(['message' => 'Esa etapa ya está registrada en este lote.'], 422);
         }
 
         $etapa->update($request->only([
@@ -178,6 +196,10 @@ class EtapaProcesamientoController extends Controller
             return response()->json(['message' => 'Etapa no encontrada.'], 404);
         }
 
+        if ($error = $this->errorSiYaSeVerifico($etapa->cosecha)) {
+            return $error;
+        }
+
         $etapa->delete();
 
         return response()->json(['message' => 'Etapa eliminada.']);
@@ -186,16 +208,16 @@ class EtapaProcesamientoController extends Controller
     private function cosechaPropia(int $productorId, int $cosechaId)
     {
         return Cosecha::whereHas('parcela', function ($q) use ($productorId) {
-                $q->where('productor_id', $productorId);
-            })
+            $q->where('productor_id', $productorId);
+        })
             ->find($cosechaId);
     }
 
     private function etapaPropia(int $productorId, int $id)
     {
         return EtapaProcesamiento::whereHas('cosecha.parcela', function ($q) use ($productorId) {
-                $q->where('productor_id', $productorId);
-            })
+            $q->where('productor_id', $productorId);
+        })
             ->find($id);
     }
 }

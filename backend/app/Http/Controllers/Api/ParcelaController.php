@@ -68,7 +68,7 @@ class ParcelaController extends Controller
             'poligono.*.0' => 'numeric|between:-90,90',
             'poligono.*.1' => 'numeric|between:-180,180',
             'tipo_suelo' => 'nullable|string|max:100',
-            'tamano_terreno' => 'nullable|numeric|min:0',
+            'tamano_terreno' => 'nullable|numeric|min:0|max:10000',
             // Origen: se completa solo con la ubicacion; solo se toman estos
             // valores si la persona los corrigio a mano (origen_manual)
             'origen_manual' => 'nullable|boolean',
@@ -126,7 +126,7 @@ class ParcelaController extends Controller
             'poligono.*.0' => 'numeric|between:-90,90',
             'poligono.*.1' => 'numeric|between:-180,180',
             'tipo_suelo' => 'nullable|string|max:100',
-            'tamano_terreno' => 'nullable|numeric|min:0',
+            'tamano_terreno' => 'nullable|numeric|min:0|max:10000',
             // Origen: se completa solo con la ubicacion; solo se toman estos
             // valores si la persona los corrigio a mano (origen_manual)
             'origen_manual' => 'nullable|boolean',
@@ -145,16 +145,51 @@ class ParcelaController extends Controller
         }
 
         $manual = $request->boolean('origen_manual');
+        $datos = $this->datosParaGuardar($validator->validated(), $manual);
+        if ($campo = $this->cambiaLoVerificado($parcela, $datos)) {
+            return response()->json(['message' => "Esta parcela tiene lotes ya verificados: {$campo} no se puede cambiar, porque es lo que ven los compradores. Si hay un error, pídele al verificador que marque esos lotes como observados."], 422);
+        }
         $antes = [$parcela->ubicacion, json_encode($parcela->poligono)];
-        $parcela->update($this->datosParaGuardar($validator->validated(), $manual));
+        $parcela->update($datos);
 
         // Si se movio el punto o el borde (o faltaba el origen), se vuelve a calcular
         $seMovio = $antes !== [$parcela->ubicacion, json_encode($parcela->poligono)];
+        // La revision de deforestacion era de la ubicacion anterior
+        if ($seMovio && $parcela->deforestacion !== null) {
+            $parcela->update(['deforestacion' => null, 'deforestacion_revisada_el' => null, 'deforestacion_revisada_por' => null]);
+        }
         if (! $manual && ($seMovio || $parcela->altitud_msnm === null || $parcela->municipio === null)) {
             $origen->completar($parcela);
         }
 
         return response()->json($parcela->fresh()->loadCount('cosechas'));
+    }
+
+    /**
+     * La ubicacion, el borde, el tamano y el origen de un cafe ya verificado no
+     * cambian: solo se puede completar lo que faltaba. Devuelve que se intento cambiar.
+     */
+    private function cambiaLoVerificado(Parcela $parcela, array $datos): ?string
+    {
+        $fijos = ['ubicacion' => 'su ubicación', 'poligono' => 'su borde', 'tamano_terreno' => 'su tamaño', 'altitud_msnm' => 'su altitud',
+            'comunidad' => 'su comunidad', 'municipio' => 'su municipio', 'provincia' => 'su provincia', 'departamento' => 'su departamento'];
+        foreach ($fijos as $campo => $nombre) {
+            $antes = $parcela->$campo;
+            if (! array_key_exists($campo, $datos) || $antes === null || $antes === '' || $antes === []) {
+                continue;
+            }
+            $nuevo = $datos[$campo];
+            $igual = match ($campo) {
+                'poligono' => is_array($nuevo) && array_map(fn ($p) => array_map('floatval', array_values($p)), $nuevo) == array_map(fn ($p) => array_map('floatval', array_values($p)), $antes),
+                'tamano_terreno', 'altitud_msnm' => $nuevo !== null && (float) $nuevo === (float) $antes,
+                default => (string) $nuevo === (string) $antes,
+            };
+            if (! $igual) {
+                return $parcela->cosechas()->whereHas('verificacion', fn ($q) => $q->where('estado', 'verificado'))->exists() ? $nombre : null;
+            }
+        }
+
+        return null;
     }
 
     /** Sin origen_manual, los datos del origen los pone el sistema (no se toman del formulario). */

@@ -32,8 +32,8 @@ class ObservacionController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $observaciones = Observacion::whereHas('parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->when($request->filled('parcela_id'), function ($q) use ($request) {
                 $q->where('parcela_id', $request->integer('parcela_id'));
             })
@@ -72,7 +72,7 @@ class ObservacionController extends Controller
             'parcela_id' => 'required|integer',
             'fecha' => $this->reglaFechaPasada(),
             'nota' => 'required|string|max:2000',
-            'foto' => 'nullable|image|max:5120', // 5MB
+            'foto' => 'nullable|image|max:5120|dimensions:max_width=10000,max_height=10000', // 5MB
         ], $this->mensajesFecha());
 
         if ($validator->fails()) {
@@ -120,8 +120,8 @@ class ObservacionController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $observacion = Observacion::whereHas('parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->find($id);
 
         if (! $observacion) {
@@ -131,7 +131,7 @@ class ObservacionController extends Controller
         $validator = Validator::make($request->all(), [
             'fecha' => $this->reglaFechaPasada(),
             'nota' => 'required|string|max:2000',
-            'foto' => 'nullable|image|max:5120', // 5MB
+            'foto' => 'nullable|image|max:5120|dimensions:max_width=10000,max_height=10000', // 5MB
         ], $this->mensajesFecha());
 
         if ($validator->fails()) {
@@ -172,8 +172,8 @@ class ObservacionController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $observacion = Observacion::whereHas('parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->find($id);
 
         if (! $observacion) {

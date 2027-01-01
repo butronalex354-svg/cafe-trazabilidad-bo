@@ -31,15 +31,15 @@ class TrazabilidadController extends Controller
     public function porCodigo(string $codigo, UbicacionPublica $publica)
     {
         $cosecha = Cosecha::with([
-                'parcela.productor.certificaciones',
-                'etapasProcesamiento',
-                'controlesCalidad',
-                'verificacion',
-                'inventario',
-                'exportacion',
-                'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id'),
-                'documentos' => fn ($q) => $q->orderBy('id'),
-            ])
+            'parcela.productor.certificaciones',
+            'etapasProcesamiento',
+            'controlesCalidad',
+            'verificacion',
+            'inventario',
+            'exportacion',
+            'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id'),
+            'documentos' => fn ($q) => $q->orderBy('id'),
+        ])
             ->where('codigo_trazabilidad', $codigo)
             ->first();
 
@@ -58,6 +58,12 @@ class TrazabilidadController extends Controller
         }
         // Del productor solo se muestra lo necesario para contactarlo (no su CI ni su direccion)
         $cosecha->parcela?->productor?->makeHidden(['ci', 'direccion', 'telefono', 'usuario_id']);
+
+        // Lo que el verificador le escribio al productor y los limites de su
+        // almacen son de ellos, no de quien lee el QR.
+        $cosecha->verificacion?->makeHidden(['observaciones', 'verificador_id']);
+        $cosecha->inventario?->makeHidden(['stock_minimo', 'stock_maximo']);
+        $cosecha->parcela?->makeHidden(['verificador_id', 'deforestacion_revisada_por']);
 
         return response()->json($cosecha);
     }

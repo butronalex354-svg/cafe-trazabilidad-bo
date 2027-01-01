@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Api\Concerns\CuidaLotes;
 use App\Http\Controllers\Api\Concerns\ResuelveProductorAutenticado;
 use App\Http\Controllers\Controller;
 use App\Models\Alerta;
@@ -15,7 +16,7 @@ use OpenApi\Attributes as OA;
 
 class VerificacionController extends Controller
 {
-    use ResuelveProductorAutenticado;
+    use CuidaLotes, ResuelveProductorAutenticado;
 
     /**
      * RF14: el productor solicita que su lote sea verificado. Si el lote
@@ -48,7 +49,12 @@ class VerificacionController extends Controller
             return response()->json(['message' => 'Lote no encontrado.'], 404);
         }
 
-        $verificacion = $cosecha->verificacion;
+        return $this->deAUnoPorLote($cosecha->id, fn () => $this->enviarAVerificar($cosecha));
+    }
+
+    private function enviarAVerificar(Cosecha $cosecha)
+    {
+        $verificacion = $cosecha->verificacion()->first();
 
         if ($verificacion && $verificacion->estado !== 'observado') {
             $mensajes = [
@@ -106,9 +112,9 @@ class VerificacionController extends Controller
         $this->verificarVerificador($request);
 
         $query = Verificacion::with([
-                'cosecha.parcela.productor',
-                'verificador:id,nombre',
-            ])
+            'cosecha.parcela.productor',
+            'verificador:id,nombre',
+        ])
             ->orderByDesc('fecha_solicitud');
 
         if ($request->filled('estado')) {
@@ -136,12 +142,12 @@ class VerificacionController extends Controller
         $this->verificarVerificador($request);
 
         $verificacion = Verificacion::with([
-                'cosecha.parcela.productor',
-                'cosecha.etapasProcesamiento',
-                'cosecha.controlesCalidad',
-                'cosecha.inventario',
-                'verificador:id,nombre',
-            ])
+            'cosecha.parcela.productor',
+            'cosecha.etapasProcesamiento',
+            'cosecha.controlesCalidad',
+            'cosecha.inventario',
+            'verificador:id,nombre',
+        ])
             ->findOrFail($id);
 
         // Diagnosticos de IA recientes de la parcela (evidencia de calidad del
@@ -155,7 +161,24 @@ class VerificacionController extends Controller
         return response()->json([
             'verificacion' => $verificacion,
             'diagnosticos_parcela' => $diagnosticos,
+            'huella' => self::huella($verificacion->cosecha),
         ]);
+    }
+
+    /** Resumen de todo lo que el verificador ve del lote: cambia si alguien cambia algo. */
+    private static function huella(?Cosecha $cosecha): string
+    {
+        if (! $cosecha) {
+            return '';
+        }
+        $c = Cosecha::with('parcela')->find($cosecha->id);
+
+        return md5(json_encode([
+            $c->only(['fecha', 'cantidad', 'variedad_cafe', 'tipo_proceso', 'kg_pergamino', 'kg_oro']),
+            $c->parcela?->only(['nombre_parcela', 'ubicacion', 'poligono', 'tamano_terreno', 'altitud_msnm', 'comunidad', 'municipio', 'provincia', 'departamento']),
+            $c->etapasProcesamiento()->orderBy('id')->get()->toArray(),
+            $c->controlesCalidad()->orderBy('id')->get()->toArray(),
+        ]));
     }
 
     /**
@@ -181,11 +204,14 @@ class VerificacionController extends Controller
     {
         $this->verificarVerificador($request);
 
-        $verificacion = Verificacion::findOrFail($id);
+        $verificacion = Verificacion::with('cosecha')->findOrFail($id);
 
         $validator = Validator::make($request->all(), [
             'estado' => 'required|in:observado,verificado,rechazado',
-            'observaciones' => 'nullable|string|max:2000',
+            'observaciones' => 'nullable|required_if:estado,observado,rechazado|string|max:2000',
+            'huella' => 'nullable|string|max:64',
+        ], [
+            'observaciones.required_if' => 'Escribe en Observaciones qué tiene que corregir el productor o por qué lo rechazas.',
         ]);
 
         if ($validator->fails()) {
@@ -193,6 +219,22 @@ class VerificacionController extends Controller
                 'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
             ], 422);
+        }
+
+        return $this->deAUnoPorLote($verificacion->cosecha_id, fn () => $this->guardarDecision($request, $verificacion));
+    }
+
+    private function guardarDecision(Request $request, Verificacion $verificacion)
+    {
+        // Mientras no se haya vendido, el verificador puede corregir su decision.
+        // Despues no: el comprador ya compro con esa verificacion.
+        if ($verificacion->cosecha?->exportacion()->exists()) {
+            return response()->json(['message' => 'Este lote ya se exportó: su verificación no se puede cambiar.'], 422);
+        }
+
+        // Se verifica lo que se vio: si el productor cambio algo mientras tanto, se vuelve a mirar.
+        if ($request->filled('huella') && ! hash_equals(self::huella($verificacion->cosecha), (string) $request->huella)) {
+            return response()->json(['message' => 'El productor cambió algo de este lote mientras lo revisabas. Ya te mostramos lo nuevo: míralo otra vez antes de decidir.', 'cambio' => true], 409);
         }
 
         $verificacion->update([
@@ -246,8 +288,8 @@ class VerificacionController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $historial = Verificacion::whereHas('cosecha.parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->whereNotNull('fecha_resolucion')
             ->with(['cosecha:id,codigo_trazabilidad,variedad_cafe', 'verificador:id,nombre'])
             ->orderByDesc('fecha_resolucion')
@@ -377,8 +419,8 @@ class VerificacionController extends Controller
     private function cosechaPropia(int $productorId, int $cosechaId): ?Cosecha
     {
         return Cosecha::whereHas('parcela', function ($q) use ($productorId) {
-                $q->where('productor_id', $productorId);
-            })
+            $q->where('productor_id', $productorId);
+        })
             ->find($cosechaId);
     }
 }

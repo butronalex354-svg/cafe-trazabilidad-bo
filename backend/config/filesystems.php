@@ -74,7 +74,11 @@ return [
     */
 
     'links' => [
-        public_path('storage') => storage_path('app/public'),
+        // Solo las fotos del productor se abren con su direccion. Los documentos,
+        // certificados y fotos de la entrega estan en storage/app/public/documentos_privados
+        // y salen unicamente por la API, que revisa quien los pide.
+        public_path('storage/diagnosticos') => storage_path('app/public/diagnosticos'),
+        public_path('storage/observaciones') => storage_path('app/public/observaciones'),
     ],
 
 ];

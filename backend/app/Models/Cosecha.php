@@ -56,6 +56,13 @@ class Cosecha extends Model
 
         // RF13: cada lote nuevo entra automaticamente al inventario, con toda
         // su cantidad disponible y estado "en_proceso" (recien cosechado).
+        // Si se corrigen los kilos, el rendimiento tambien
+        static::updating(function (Cosecha $cosecha) {
+            if ($cosecha->isDirty('cantidad') && $cosecha->parcela?->tamano_terreno > 0) {
+                $cosecha->rendimiento_kg_ha = round($cosecha->cantidad / $cosecha->parcela->tamano_terreno, 2);
+            }
+        });
+
         static::deleting(fn (Cosecha $cosecha) => FotoEntrega::borrarArchivosDe([$cosecha->id]));
 
         static::created(function (Cosecha $cosecha) {

@@ -75,6 +75,7 @@ class AdministradorController extends Controller
         $pidieron = SolicitudPassword::whereNull('atendida_el')->pluck('created_at', 'usuario_id');
 
         return response()->json($query->get()->each(function (User $u) use ($pidieron) {
+            $u->setAttribute('con_google', ! empty($u->google_id));
             $u->setAttribute('pidio_password', isset($pidieron[$u->id]) ? Carbon::parse($pidieron[$u->id])->toIso8601String() : null);
         }));
     }
@@ -95,6 +96,9 @@ class AdministradorController extends Controller
         $this->verificarAdministrador($request);
 
         $usuario = User::findOrFail($id);
+        if (! in_array($usuario->estado, ['pendiente', 'rechazado'], true)) {
+            return response()->json(['message' => $usuario->estado === 'aprobado' ? 'Esa cuenta ya estaba aprobada.' : 'Esa cuenta está desactivada: usa «Reactivar».'], 422);
+        }
         $eraSolicitud = $usuario->estado === 'pendiente';
         $usuario->estado = 'aprobado';
         $usuario->save();
@@ -131,7 +135,12 @@ class AdministradorController extends Controller
         $this->verificarAdministrador($request);
 
         $usuario = User::findOrFail($id);
-        $eraSolicitud = $usuario->estado === 'pendiente';
+        // Rechazar es para las solicitudes nuevas. A quien ya entra al sistema se lo
+        // desactiva (eso ademas le cierra la sesion), y nadie se rechaza a si mismo.
+        if ($usuario->estado !== 'pendiente') {
+            return response()->json(['message' => $usuario->estado === 'rechazado' ? 'Esa solicitud ya estaba rechazada.' : 'Esa cuenta ya fue aceptada: si no debe entrar, usa «Desactivar».'], 422);
+        }
+        $eraSolicitud = true;
         $usuario->estado = 'rechazado';
         $usuario->save();
 
@@ -255,6 +264,9 @@ class AdministradorController extends Controller
         $this->verificarAdministrador($request);
 
         $usuario = User::findOrFail($id);
+        if (! in_array($usuario->estado, ['desactivado', 'aprobado'], true)) {
+            return response()->json(['message' => 'Esa cuenta no está desactivada: acéptala desde las solicitudes.'], 422);
+        }
         $usuario->estado = 'aprobado';
         $usuario->save();
 
@@ -580,10 +592,10 @@ class AdministradorController extends Controller
 
         $validator = Validator::make($request->all(), [
             'buscar' => 'nullable|string|max:100',
-            'desde' => 'nullable|date_format:Y-m-d',
-            'hasta' => 'nullable|date_format:Y-m-d' . ($request->filled('desde') ? '|after_or_equal:desde' : ''),
+            'desde' => 'bail|nullable|string|date_format:Y-m-d',
+            'hasta' => 'bail|nullable|string|date_format:Y-m-d' . ($request->filled('desde') && is_string($request->input('desde')) ? '|after_or_equal:desde' : ''),
             'tipo' => 'nullable|in:' . implode(',', array_keys(AuditoriaLegible::TIPOS)),
-            'pagina' => 'nullable|integer|min:1',
+            'pagina' => 'nullable|integer|min:1|max:1000000',
         ], [
             'hasta.after_or_equal' => 'La fecha "Hasta" no puede ser anterior a "Desde".',
         ]);
@@ -650,8 +662,8 @@ class AdministradorController extends Controller
         $this->verificarAdministrador($request);
 
         $cosechas = Cosecha::whereHas('verificacion', function ($q) {
-                $q->where('estado', 'verificado');
-            })
+            $q->where('estado', 'verificado');
+        })
             ->whereHas('inventario', function ($q) {
                 $q->where('estado', '!=', 'exportado');
             })
@@ -721,6 +733,9 @@ class AdministradorController extends Controller
         if (! $cosecha->inventario) {
             return response()->json(['message' => 'Este lote no tiene registro de inventario.'], 422);
         }
+        if ($cosecha->inventario->estado === 'exportado') {
+            return response()->json(['message' => 'Este lote ya se exportó. El comprador y los datos de la carga se cambian desde la tarjeta del envío.'], 422);
+        }
 
         // A donde va el lote: el comprador de otro pais lo ve en la pagina
         // del QR (menos el nombre del comprador) y sirve para el mapa de la ruta.
@@ -768,7 +783,16 @@ class AdministradorController extends Controller
             $carga['kg'] = (float) $cosecha->inventario->cantidad_disponible;
         }
 
-        DB::transaction(function () use ($cosecha, $request, $cuentaComprador, $nombreComprador, $carga) {
+        $exportado = DB::transaction(function () use ($cosecha, $request, $cuentaComprador, $nombreComprador, $carga) {
+            // Con candado: dos administradores (o dos toques) no exportan el mismo lote dos veces, ni sale
+            // uno que el verificador acaba de observar
+            Cosecha::whereKey($cosecha->id)->lockForUpdate()->first();
+            if ($cosecha->verificacion()->value('estado') !== 'verificado') {
+                return false;
+            }
+            if (Inventario::whereKey($cosecha->inventario->id)->lockForUpdate()->value('estado') === 'exportado') {
+                return false;
+            }
             $cosecha->inventario->update([
                 'estado' => 'exportado',
                 'cantidad_disponible' => 0,
@@ -790,7 +814,12 @@ class AdministradorController extends Controller
 
             // Su pedido queda "vendido" y los de otros compradores se cierran
             PedidoCompraController::alVender($cosecha->id, $cuentaComprador?->id, $request->user()->id);
+
+            return true;
         });
+        if (! $exportado) {
+            return response()->json(['message' => 'Este lote ya se exportó o dejó de estar verificado.'], 422);
+        }
 
         $transporte = ['camion' => 'Camión', 'barco' => 'Camión y barco'][$request->medio_transporte];
         $puertoElegido = $request->medio_transporte === 'barco' ? config('rutas.puertos.' . ($request->input('puerto_embarque') ?: 'arica') . '.nombre') : null;
@@ -895,15 +924,15 @@ class AdministradorController extends Controller
         $this->verificarAdministrador($request);
 
         $cosechas = Cosecha::whereHas('inventario', function ($q) {
-                $q->where('estado', 'exportado');
-            })
+            $q->where('estado', 'exportado');
+        })
             ->with([
-                'parcela.productor',
-                'exportacion.cuentaComprador.usuario:id,nombre,email',
-                'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id'),
-                'fotosEntrega' => fn ($q) => $q->orderBy('id'),
-                'documentos' => fn ($q) => $q->orderBy('id'),
-            ])
+            'parcela.productor',
+            'exportacion.cuentaComprador.usuario:id,nombre,email',
+            'envios' => fn ($q) => $q->orderBy('fecha')->orderBy('id'),
+            'fotosEntrega' => fn ($q) => $q->orderBy('id'),
+            'documentos' => fn ($q) => $q->orderBy('id'),
+        ])
             ->orderByDesc('id')
             ->get();
 
@@ -953,7 +982,8 @@ class AdministradorController extends Controller
 
         $validator = Validator::make($request->all(), [
             'estado' => 'required|in:listo_transporte,en_transito,en_aduana,entregado',
-            'fecha' => 'required|date',
+            // Puede ser una fecha estimada (futura), pero de este viaje: ni de hace anios ni de dentro de anios
+            'fecha' => 'bail|required|string|date_format:Y-m-d|after_or_equal:' . now()->subYears(2)->toDateString() . '|before_or_equal:' . now()->addYear()->toDateString(),
             'nota' => 'nullable|string|max:255',
             // donde estaba el lote en esta etapa (lo toma el GPS del celular o se marca en el mapa)
             'lugar' => 'nullable|string|max:150',
@@ -1127,10 +1157,24 @@ class AdministradorController extends Controller
     {
         $this->verificarAdministrador($request);
 
+        $validator = Validator::make($request->all(), [
+            'q' => 'nullable|string|max:100',
+            'estado_inventario' => 'nullable|in:en_proceso,terminado,exportado',
+            'estado_verificacion' => 'nullable|in:pendiente,observado,verificado,rechazado',
+            'desde' => 'bail|nullable|string|date_format:Y-m-d',
+            'hasta' => 'bail|nullable|string|date_format:Y-m-d',
+        ], [
+            'desde.date_format' => 'La fecha "Desde" no es válida.',
+            'hasta.date_format' => 'La fecha "Hasta" no es válida.',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
+
         $query = Cosecha::with(['parcela.productor', 'verificacion', 'inventario', 'etapasProcesamiento', 'controlesCalidad']);
 
         if ($request->filled('q')) {
-            $texto = $request->input('q');
+            $texto = addcslashes(trim($request->input('q')), '%_\\');
             $query->where(function ($q) use ($texto) {
                 $q->where('codigo_trazabilidad', 'like', "%{$texto}%")
                     ->orWhere('variedad_cafe', 'like', "%{$texto}%")

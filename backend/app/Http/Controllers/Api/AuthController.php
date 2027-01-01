@@ -10,12 +10,18 @@ use App\Support\AvisosComprador;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
 use OpenApi\Attributes as OA;
 
 class AuthController extends Controller
 {
+    private const INTENTOS_POR_CUENTA = 10;
+
+    /** Una clave cifrada cualquiera, para comparar cuando la cuenta no existe */
+    private const CLAVE_DE_RELLENO = '$2y$12$rVkhFVGmSTxViMK9ssKUyuNzi.xYU72MZNd9gVXLMoB91NKsa0CnG';
+
     /**
      * Registra un productor nuevo y devuelve un token de acceso (Sanctum).
      */
@@ -60,11 +66,11 @@ class AuthController extends Controller
 
         $validator = Validator::make($request->all(), [
             'nombre' => 'required|string|max:150',
-            'email' => 'required|email|max:150|unique:usuario,email',
+            'email' => 'required|string|email|max:150|unique:usuario,email',
             // Minimo 8 caracteres, con al menos una letra y un numero (no se
             // exige mayusculas/simbolos para no complicar el registro de
             // productores que pueden no estar acostumbrados a eso).
-            'password' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
+            'password' => ['required', 'string', 'max:200', 'confirmed', Password::min(8)->letters()->numbers()],
             // RF01: el registro de un productor exige tambien sus datos personales.
             'ci' => 'required|string|max:20',
             'telefono' => 'required|string|max:20',
@@ -122,8 +128,8 @@ class AuthController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'nombre' => 'required|string|max:150',
-            'email' => 'required|email|max:150|unique:usuario,email',
-            'password' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
+            'email' => 'required|string|email|max:150|unique:usuario,email',
+            'password' => ['required', 'string', 'max:200', 'confirmed', Password::min(8)->letters()->numbers()],
             'telefono' => 'required|string|max:20',
             'acreditacion' => 'required|string|max:100',
             'entidad_verificadora' => 'nullable|string|max:150',
@@ -184,8 +190,8 @@ class AuthController extends Controller
 
         $validator = Validator::make($request->all(), [
             'nombre' => 'required|string|max:150',
-            'email' => 'required|email|max:150|unique:usuario,email',
-            'password' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
+            'email' => 'required|string|email|max:150|unique:usuario,email',
+            'password' => ['required', 'string', 'max:200', 'confirmed', Password::min(8)->letters()->numbers()],
             'empresa' => 'nullable|string|max:150',
             'pais' => 'required|string|max:80',
             'ciudad' => 'nullable|string|max:120',
@@ -286,8 +292,8 @@ class AuthController extends Controller
     public function login(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'email' => 'required|email',
-            'password' => 'required|string',
+            'email' => 'required|string|email|max:150',
+            'password' => 'required|string|max:200',
         ]);
 
         if ($validator->fails()) {
@@ -297,16 +303,37 @@ class AuthController extends Controller
             ], 422);
         }
 
+        // Ademas del limite por minuto: contra quien prueba claves de una misma
+        // cuenta despacio. Se cuenta por cuenta y por lugar, para que un extraño
+        // no pueda dejar afuera a la persona dueña.
+        $contador = 'login-cuenta:' . sha1(mb_strtolower($request->email) . '|' . $request->ip());
+        if (RateLimiter::tooManyAttempts($contador, self::INTENTOS_POR_CUENTA)) {
+            $minutos = max(1, (int) ceil(RateLimiter::availableIn($contador) / 60));
+
+            return response()->json(['message' => self::t(
+                "Fallaste muchas veces la contraseña. Espera {$minutos} " . ($minutos === 1 ? 'minuto' : 'minutos') . ' o usa «¿Olvidaste tu contraseña?».',
+                "Too many wrong passwords. Wait {$minutos} " . ($minutos === 1 ? 'minute' : 'minutes') . ' or use "Forgot your password?".'
+            )], 429);
+        }
+
         $user = User::where('email', $request->email)->first();
+
+        // La clave se compara siempre (aunque la cuenta no exista): si no, el
+        // tiempo de la respuesta delataria que correos tienen cuenta.
+        $claveBien = Hash::check($request->password, $user?->password ?: self::CLAVE_DE_RELLENO);
 
         // $user->password puede ser null (cuenta que solo se registro con
         // Google, sin password propia) -- Hash::check() explotaria con un
         // string vacio/null, asi que se corta antes.
-        if (! $user || ! $user->password || ! Hash::check($request->password, $user->password)) {
+        if (! $user || ! $user->password || ! $claveBien) {
+            RateLimiter::hit($contador, 15 * 60);
+
             return response()->json([
                 'message' => self::t('Credenciales incorrectas.', 'Wrong email or password.'),
             ], 401);
         }
+
+        RateLimiter::clear($contador);
 
         if ($user->estado === 'pendiente') {
             return response()->json([
@@ -500,8 +527,9 @@ class AuthController extends Controller
         $temporal = (bool) $usuario->debe_cambiar_password;
 
         $validator = Validator::make($request->all(), [
-            'password_actual' => $temporal ? 'nullable|string' : 'required|string',
-            'password_nueva' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
+            // (una cuenta creada con Google no tiene contraseña: crea la primera)
+            'password_actual' => $temporal || ! $usuario->password ? 'nullable|string|max:200' : 'required|string|max:200',
+            'password_nueva' => ['required', 'string', 'max:200', 'confirmed', Password::min(8)->letters()->numbers()],
         ]);
 
         if ($validator->fails()) {
@@ -513,7 +541,7 @@ class AuthController extends Controller
 
         // Si la cuenta se creo solo con Google (sin password propia), no
         // hay nada que comparar -- se le permite definir una por primera vez.
-        if (! $temporal && $usuario->password && ! Hash::check($request->password_actual, $usuario->password)) {
+        if (! $temporal && $usuario->password && ! Hash::check((string) $request->password_actual, $usuario->password)) {
             return response()->json(['message' => 'La contraseña actual no es correcta.'], 422);
         }
 

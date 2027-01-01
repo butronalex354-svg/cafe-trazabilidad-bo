@@ -34,8 +34,8 @@ class DiagnosticoController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $diagnosticos = Diagnostico::whereHas('parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->when($request->filled('parcela_id'), function ($q) use ($request) {
                 $q->where('parcela_id', $request->integer('parcela_id'));
             })
@@ -81,7 +81,7 @@ class DiagnosticoController extends Controller
 
         $validator = Validator::make($request->all(), [
             'parcela_id' => 'required|integer',
-            'foto' => 'required|image|max:5120', // 5MB
+            'foto' => 'required|image|max:5120|dimensions:max_width=10000,max_height=10000', // 5MB
         ]);
 
         if ($validator->fails()) {
@@ -107,7 +107,7 @@ class DiagnosticoController extends Controller
                 ->post(config('services.ia.url') . '/diagnosticar');
         } catch (\Exception $e) {
             return response()->json([
-                'message' => 'No se pudo conectar con el servicio de IA. Verifica que esté corriendo.',
+                'message' => 'La revisión de fotos no está funcionando en este momento. Prueba de nuevo en unos minutos.',
             ], 502);
         }
 
@@ -179,8 +179,8 @@ class DiagnosticoController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $diagnostico = Diagnostico::whereHas('parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->find($id);
 
         if (! $diagnostico) {

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Api\Concerns\CuidaLotes;
 use App\Http\Controllers\Api\Concerns\ResuelveProductorAutenticado;
 use App\Http\Controllers\Api\Concerns\ValidaFechas;
 use App\Http\Controllers\Controller;
@@ -12,7 +13,7 @@ use OpenApi\Attributes as OA;
 
 class ControlCalidadController extends Controller
 {
-    use ResuelveProductorAutenticado, ValidaFechas;
+    use CuidaLotes, ResuelveProductorAutenticado, ValidaFechas;
 
     private function reglasValidacion(): array
     {
@@ -20,7 +21,7 @@ class ControlCalidadController extends Controller
             'cosecha_id' => 'required|integer',
             'fecha' => $this->reglaFechaPasada(),
             'humedad' => 'nullable|numeric|min:0|max:100',
-            'defectos' => 'nullable|integer|min:0',
+            'defectos' => 'nullable|integer|min:0|max:100000',
             'clasificacion' => 'nullable|in:primera,segunda,tercera,exportacion',
             'observaciones' => 'nullable|string|max:1000',
             // Cata con el protocolo SCA: desde 80 puntos es cafe de especialidad
@@ -48,8 +49,8 @@ class ControlCalidadController extends Controller
         $productor = $this->productorAutenticado($request);
 
         $controles = ControlCalidad::whereHas('cosecha.parcela', function ($q) use ($productor) {
-                $q->where('productor_id', $productor->id);
-            })
+            $q->where('productor_id', $productor->id);
+        })
             ->when($request->filled('cosecha_id'), function ($q) use ($request) {
                 $q->where('cosecha_id', $request->integer('cosecha_id'));
             })
@@ -101,6 +102,15 @@ class ControlCalidadController extends Controller
             return response()->json(['message' => 'El lote indicado no existe o no te pertenece.'], 422);
         }
 
+        if ($error = $this->errorSiYaSeExporto($cosecha)) {
+            return $error;
+        }
+        // El puntaje de un lote verificado es el que reviso el verificador: no se
+        // puede subir despues con otra cata.
+        if ($request->filled('puntaje_taza') && $cosecha->verificacion?->estado === 'verificado' && $cosecha->controlesCalidad()->whereNotNull('puntaje_taza')->exists()) {
+            return $this->errorSiYaSeVerifico($cosecha, 'cambiar su puntaje de cata');
+        }
+
         if ($error = $this->errorAntesDeCosecha($request->fecha, $cosecha)) {
             return $error;
         }
@@ -148,6 +158,10 @@ class ControlCalidadController extends Controller
             return response()->json(['message' => 'El lote indicado no existe o no te pertenece.'], 422);
         }
 
+        if ($error = $this->errorSiYaSeVerifico($control->cosecha) ?? $this->errorSiYaSeVerifico($cosecha, 'cambiar')) {
+            return $error;
+        }
+
         if ($error = $this->errorAntesDeCosecha($request->fecha, $cosecha)) {
             return $error;
         }
@@ -181,6 +195,10 @@ class ControlCalidadController extends Controller
             return response()->json(['message' => 'Control de calidad no encontrado.'], 404);
         }
 
+        if ($error = $this->errorSiYaSeVerifico($control->cosecha)) {
+            return $error;
+        }
+
         $control->delete();
 
         return response()->json(['message' => 'Control de calidad eliminado.']);
@@ -189,16 +207,16 @@ class ControlCalidadController extends Controller
     private function cosechaPropia(int $productorId, int $cosechaId)
     {
         return \App\Models\Cosecha::whereHas('parcela', function ($q) use ($productorId) {
-                $q->where('productor_id', $productorId);
-            })
+            $q->where('productor_id', $productorId);
+        })
             ->find($cosechaId);
     }
 
     private function controlPropio(int $productorId, int $id)
     {
         return ControlCalidad::whereHas('cosecha.parcela', function ($q) use ($productorId) {
-                $q->where('productor_id', $productorId);
-            })
+            $q->where('productor_id', $productorId);
+        })
             ->find($id);
     }
 }

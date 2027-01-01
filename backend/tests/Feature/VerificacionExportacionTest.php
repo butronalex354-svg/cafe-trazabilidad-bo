@@ -150,6 +150,10 @@ class VerificacionExportacionTest extends TestCase
 
         $this->actingAs($verificador, 'sanctum')
             ->putJson("/api/verificador/solicitudes/{$verificacion->id}", ['estado' => 'rechazado'])
+            ->assertStatus(422); // tiene que decir por que
+
+        $this->actingAs($verificador, 'sanctum')
+            ->putJson("/api/verificador/solicitudes/{$verificacion->id}", ['estado' => 'rechazado', 'observaciones' => 'Los datos no son de este lote.'])
             ->assertStatus(200);
 
         $this->actingAs($usuarioProductor, 'sanctum')

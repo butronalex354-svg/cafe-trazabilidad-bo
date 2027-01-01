@@ -1,9 +1,13 @@
 <?php
 
 use App\Http\Middleware\AvisarCambios;
+use App\Http\Middleware\CabecerasSeguras;
 use App\Http\Middleware\CuentaActiva;
 use App\Http\Middleware\ExigirCambioPassword;
+use App\Http\Middleware\IpDelVisitante;
+use App\Http\Middleware\LimpiarTexto;
 use App\Http\Middleware\VerificarRol;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -23,6 +27,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // En todas las peticiones: primero la direccion verdadera del visitante
+        // y el texto limpio; al final, las cabeceras de seguridad.
+        $middleware->prepend([IpDelVisitante::class, LimpiarTexto::class, CabecerasSeguras::class]);
+
         $middleware->api(prepend: [
             HandleCors::class,
         ], append: [
@@ -65,6 +73,16 @@ return Application::configure(basePath: dirname(__DIR__))
                 // abort(404, 'mensaje propio') conserva su mensaje
                 $propio = $e->getPrevious() instanceof ModelNotFoundException ? '' : $e->getMessage();
                 return response()->json(['message' => $propio ?: 'No se encontró lo que buscas.'], 404);
+            }
+        });
+
+        // Dos altas iguales en el mismo instante (dos toques al boton): la base de
+        // datos deja pasar una sola, y a la otra se le explica en vez de un error
+        $exceptions->render(function (UniqueConstraintViolationException $e, Request $request) use ($esApi) {
+            if ($esApi($request)) {
+                return str_contains($e->getMessage(), 'email')
+                    ? response()->json(['message' => 'Ese correo ya está registrado.', 'errors' => ['email' => ['Ese correo ya está registrado.']]], 422)
+                    : response()->json(['message' => 'Eso ya estaba registrado.'], 409);
             }
         });
 

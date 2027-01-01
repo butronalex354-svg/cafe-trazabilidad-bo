@@ -44,8 +44,8 @@ class ArchivoController extends Controller
     public function periodo(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'desde' => 'required|date_format:Y-m-d',
-            'hasta' => 'required|date_format:Y-m-d|after_or_equal:desde',
+            'desde' => 'bail|required|string|date_format:Y-m-d',
+            'hasta' => ['bail', 'required', 'string', 'date_format:Y-m-d', ...(is_string($request->input('desde')) ? ['after_or_equal:desde'] : [])],
         ], ['hasta.after_or_equal' => 'La fecha final no puede ser anterior a la inicial.']);
         if ($validator->fails()) {
             return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
@@ -164,7 +164,7 @@ class ArchivoController extends Controller
         // Es TODA la base (con los datos de todos): se confirma con la
         // contraseña del administrador, como al poner contraseñas temporales.
         $admin = $request->user();
-        if (! $request->filled('password_admin') || ! $admin->password || ! Hash::check($request->password_admin, $admin->password)) {
+        if (! is_string($request->input('password_admin')) || ! $admin->password || ! Hash::check($request->password_admin, $admin->password)) {
             return response()->json(['message' => 'Tu contraseña de administrador no es correcta.'], 422);
         }
 

@@ -76,7 +76,7 @@ class DocumentoExportacionController extends Controller
             'nombre' => 'nullable|required_if:tipo,otro|string|max:120',
             'entidad' => 'nullable|string|max:120',
             'numero' => 'nullable|string|max:80',
-            'fecha_emision' => 'nullable|date_format:Y-m-d|before_or_equal:today',
+            'fecha_emision' => 'bail|nullable|string|date_format:Y-m-d|after_or_equal:2000-01-01|before_or_equal:' . now(config('app.zona_local'))->toDateString(),
             'publico' => 'nullable|boolean',
             'archivo' => 'required|file|mimes:pdf,jpg,jpeg,png|max:5120',
         ], [
@@ -94,7 +94,7 @@ class DocumentoExportacionController extends Controller
         }
 
         $archivo = $request->file('archivo');
-        $ruta = $archivo->storeAs(self::CARPETA, Str::random(40) . '.' . strtolower($archivo->getClientOriginalExtension()), 'public');
+        $ruta = $archivo->storeAs(self::CARPETA, Str::random(40) . '.' . $archivo->extension(), 'public');
 
         $documento = $cosecha->documentos()->create([
             'tipo' => $request->tipo,

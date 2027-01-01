@@ -72,7 +72,7 @@ class PedidoCompraController extends Controller
     )]
     public function responder(Request $request, int $id)
     {
-        $accion = $request->boolean('cerrar') ? 'cerrar' : $request->input('accion', 'responder');
+        $accion = $request->boolean('cerrar') ? 'cerrar' : ($request->input('accion') ?: 'responder');
         $validator = Validator::make(['accion' => $accion] + $request->all(), [
             'accion' => 'required|in:responder,ofertar,enviar,cerrar',
             'respuesta' => ($accion === 'responder' ? 'required' : 'nullable') . '|string|max:1000',
@@ -82,9 +82,9 @@ class PedidoCompraController extends Controller
             'entrega' => 'nullable|in:' . implode(',', array_keys(PedidoCompra::ENTREGAS)),
             'lugar_entrega' => 'nullable|string|max:120',
             'cantidad_oferta_qq' => 'nullable|numeric|min:0.5|max:100000',
-            'fecha_embarque' => 'nullable|date',
+            'fecha_embarque' => 'bail|nullable|string|date_format:Y-m-d|after_or_equal:2000-01-01|before_or_equal:2100-01-01',
             // "hoy" en Bolivia (el servidor está en UTC: de noche ya sería mañana)
-            'oferta_valida_hasta' => 'nullable|date|after_or_equal:' . now(config('app.zona_local'))->toDateString(),
+            'oferta_valida_hasta' => 'bail|nullable|string|date_format:Y-m-d|before_or_equal:2100-01-01|after_or_equal:' . now(config('app.zona_local'))->toDateString(),
         ], [
             'respuesta.required' => 'Escribe la respuesta para el comprador.',
             'respuesta.max' => 'La respuesta puede tener hasta 1000 letras.',
@@ -97,7 +97,7 @@ class PedidoCompraController extends Controller
             return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
         }
 
-        $pedido = PedidoCompra::with(['cosecha:id,codigo_trazabilidad', 'cosecha.inventario', 'comprador.usuario:id,nombre,email'])->findOrFail($id);
+        $pedido = PedidoCompra::with(['cosecha:id,codigo_trazabilidad', 'cosecha.inventario', 'cosecha.verificacion', 'comprador.usuario:id,nombre,email'])->findOrFail($id);
         if (! $pedido->estaAbierto()) {
             return response()->json(['message' => 'Ese pedido ya no está en curso.'], 422);
         }
@@ -114,6 +114,12 @@ class PedidoCompraController extends Controller
             $inventario = $pedido->cosecha?->inventario;
             if (! $inventario || $inventario->estado === 'exportado' || (float) $inventario->cantidad_disponible <= 0) {
                 return response()->json(['message' => 'Este lote ya se vendió: no se le puede hacer oferta.'], 422);
+            }
+            if ($pedido->cosecha->verificacion?->estado !== 'verificado') {
+                return response()->json(['message' => 'Este lote ya no está verificado: todavía no se le puede hacer oferta.'], 422);
+            }
+            if (round((float) ($request->input('cantidad_oferta_qq') ?: $pedido->cantidad_qq) * 46, 2) > max(23, (float) $inventario->cantidad_disponible + 0.5)) {
+                return response()->json(['message' => 'De este lote quedan ' . rtrim(rtrim(number_format((float) $inventario->cantidad_disponible / 46, 2, ',', '.'), '0'), ',') . ' quintales: no puedes ofrecer más.'], 422);
             }
         }
 

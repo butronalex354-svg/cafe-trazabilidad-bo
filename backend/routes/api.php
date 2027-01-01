@@ -32,6 +32,12 @@ use App\Http\Controllers\Api\TrazabilidadController;
 use App\Http\Controllers\Api\VerificacionController;
 use Illuminate\Support\Facades\Route;
 
+// Los {id} de las direcciones son siempre numeros: "/parcelas/abc" es un 404
+// normal y no un error del sistema.
+foreach (['id', 'documento', 'parcela', 'cosecha', 'observacione', 'control_calidad', 'etapas_procesamiento', 'inventario'] as $numero) {
+    Route::pattern($numero, '[0-9]{1,18}');
+}
+
 // throttle:6,1 = maximo 6 intentos por minuto por IP, contra fuerza bruta
 // en el login y spam de registros. Laravel responde 429 al superarlo.
 // El tercer valor (login, catalogo...) es el nombre del contador: cada ruta
@@ -50,11 +56,11 @@ Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect'])->
 Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->middleware('throttle:10,1,google');
 
 // Modulo 7 - Exportacion (RF18-22): pagina publica del Comprador, sin login.
-Route::get('/trazabilidad/{codigo}', [TrazabilidadController::class, 'porCodigo']);
+Route::get('/trazabilidad/{codigo}', [TrazabilidadController::class, 'porCodigo'])->middleware('throttle:60,1,trazabilidad');
 // Catalogo del cafe verificado: lo que ve cualquiera en el inicio, sin cuenta ni codigo
 Route::get('/catalogo', [CatalogoCafeController::class, 'index'])->middleware('throttle:60,1,catalogo');
 Route::get('/catalogo/filtros', [CatalogoCafeController::class, 'filtros'])->middleware('throttle:60,1,catalogo');
-Route::post('/trazabilidad/{codigo}/reclamos', [TrazabilidadController::class, 'registrarReclamo']);
+Route::post('/trazabilidad/{codigo}/reclamos', [TrazabilidadController::class, 'registrarReclamo'])->middleware('throttle:5,1,reclamo-publico');
 // Donde esta el lote ahora, el camino que falta y la hora estimada de llegada
 Route::get('/trazabilidad/{codigo}/seguimiento', [SeguimientoController::class, 'porCodigo'])->middleware('throttle:60,1,seguimiento');
 Route::get('/trazabilidad/{codigo}/documentos/{id}', [DocumentoExportacionController::class, 'descargarPublico'])->middleware('throttle:30,1,descargas');
@@ -75,7 +81,7 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
     Route::get('/me', [AuthController::class, 'me']);
     Route::put('/me', [AuthController::class, 'actualizarCuenta']);
     Route::put('/me/preferencias', [AuthController::class, 'actualizarPreferencias']);
-    Route::put('/me/password', [AuthController::class, 'cambiarPassword']);
+    Route::put('/me/password', [AuthController::class, 'cambiarPassword'])->middleware('throttle:6,1,mi-password');
     Route::get('/me/resumen', [AjustesController::class, 'resumen']);
     Route::get('/notificaciones', [NotificacionController::class, 'index']);
     Route::post('/logout', [AuthController::class, 'logout']);
@@ -93,7 +99,7 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
 
         // Certificaciones del productor (organico, comercio justo...)
         Route::get('/productor/certificaciones', [CertificacionController::class, 'index']);
-        Route::post('/productor/certificaciones', [CertificacionController::class, 'store']);
+        Route::post('/productor/certificaciones', [CertificacionController::class, 'store'])->middleware('throttle:20,1,subir');
         Route::delete('/productor/certificaciones/{id}', [CertificacionController::class, 'destroy']);
         Route::get('/productor/certificaciones/{id}/archivo', [CertificacionController::class, 'descargar']);
 
@@ -104,7 +110,7 @@ Route::middleware(['auth:sanctum', 'cuenta.activa', 'password.propia'])->group(f
 
         // Modulo 4 - Calidad (RF06-10)
         Route::get('/diagnosticos', [DiagnosticoController::class, 'index']);
-        Route::post('/diagnosticos', [DiagnosticoController::class, 'store']);
+        Route::post('/diagnosticos', [DiagnosticoController::class, 'store'])->middleware('throttle:20,1,diagnostico');
         Route::delete('/diagnosticos/{id}', [DiagnosticoController::class, 'destroy']);
         Route::get('/alertas', [AlertaController::class, 'index']);
         Route::put('/alertas/{id}/leida', [AlertaController::class, 'marcarLeida']);

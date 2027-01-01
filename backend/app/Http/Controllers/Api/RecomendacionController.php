@@ -65,15 +65,15 @@ class RecomendacionController extends Controller
         $coords = $this->extraerCoordenadas($parcela->ubicacion);
 
         if ($coords) {
-            $respuesta = Http::timeout(10)->get('https://api.open-meteo.com/v1/forecast', [
+            $respuesta = rescue(fn () => Http::timeout(10)->get(config('services.clima.url'), [
                 'latitude' => $coords['lat'],
                 'longitude' => $coords['lng'],
                 'daily' => 'precipitation_probability_max,temperature_2m_max',
                 'timezone' => 'auto',
                 'forecast_days' => 3,
-            ]);
+            ]), null, false);
 
-            if ($respuesta->successful()) {
+            if ($respuesta?->successful()) {
                 $daily = $respuesta->json('daily') ?? [];
                 $fechas = $daily['time'] ?? [];
                 $lluvia = $daily['precipitation_probability_max'] ?? [];
