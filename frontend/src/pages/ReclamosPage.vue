@@ -175,4 +175,7 @@ alCambiarDatos(() => admin.cargarReclamos(filtroEstado.value))
 .enlace {
   color: #8d5a1e;
 }
+html[data-tema='oscuro'] .enlace {
+  color: #e0b070;
+}
 </style>

@@ -519,6 +519,9 @@ async function mandarOferta () {
   color: #1b5e20;
   font-size: .9rem;
 }
+html[data-tema='oscuro'] .aviso-aceptado {
+  color: #a5d6a7;
+}
 .vista-previa {
   padding: 10px 12px;
   border-radius: 10px;
@@ -530,5 +533,8 @@ async function mandarOferta () {
 }
 .enlace {
   color: #8d5a1e;
+}
+html[data-tema='oscuro'] .enlace {
+  color: #e0b070;
 }
 </style>

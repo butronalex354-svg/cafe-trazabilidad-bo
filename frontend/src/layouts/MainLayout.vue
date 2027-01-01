@@ -140,7 +140,20 @@
     </q-drawer>
 
     <q-page-container>
-      <router-view />
+      <div v-if="sinNada" class="sin-conexion q-ma-md" role="alert">
+        <q-icon name="cloud_off" size="56px" color="brown-6" />
+        <div class="text-subtitle1 text-brown-9 q-mt-sm">{{ tl.sinConexion }}</div>
+        <div class="text-body2 text-grey-8">{{ tl.sinConexionAyuda }}</div>
+        <q-btn unelevated no-caps color="brown-8" icon="refresh" :label="tl.reintentar" class="q-mt-md" @click="cargarDeNuevo" />
+      </div>
+      <div v-else-if="sinConexion" class="sin-conexion sin-conexion--parte q-mx-md q-mt-md" role="alert">
+        <q-icon name="cloud_off" size="22px" color="brown-7" />
+        <span class="col text-body2 text-brown-9">{{ tl.sinConexionParte }}</span>
+        <q-btn flat dense no-caps color="brown-8" icon="refresh" :label="tl.reintentar" @click="cargarDeNuevo" />
+      </div>
+      <router-view v-slot="{ Component }">
+        <component :is="Component" v-show="!sinNada" :key="vuelta" />
+      </router-view>
     </q-page-container>
 
     <BarraCelular
@@ -218,7 +231,8 @@ import { useVerificacionStore } from '@/stores/verificacion'
 import { useAdministradorStore } from '@/stores/administrador'
 import { useCompradorStore } from '@/stores/comprador'
 import { api } from '@/boot/axios'
-import { alCambiarDatos } from '@/utils/enVivo'
+import { alCambiarDatos, alVolverLaConexion } from '@/utils/enVivo'
+import { empezarPantalla, sinConexion, sinNada } from '@/utils/conexion'
 import logoCafeAndino from '@/assets/logo-cafe-andino-badge.png'
 import BarraCelular from '@/components/BarraCelular.vue'
 import PanelAjustes from '@/components/PanelAjustes.vue'
@@ -322,6 +336,10 @@ const TEXTOS_PANEL = {
     ajustes: 'Ajustes',
     miCuenta: 'Mi cuenta',
     cerrarSesion: 'Cerrar sesión',
+    sinConexion: 'No hay conexión',
+    sinConexionAyuda: 'Tus datos están guardados, pero ahora no se pueden mostrar. Cuando vuelva el internet, esta pantalla se carga sola.',
+    sinConexionParte: 'No hay conexión: lo que ves puede estar incompleto.',
+    reintentar: 'Reintentar',
     ayuda: 'Ayuda y soporte',
     cerrar: 'Cerrar',
     ahora: 'ahora',
@@ -349,6 +367,10 @@ const TEXTOS_PANEL = {
     ajustes: 'Settings',
     miCuenta: 'My account',
     cerrarSesion: 'Sign out',
+    sinConexion: 'No connection',
+    sinConexionAyuda: 'Your data is safe, but it cannot be shown right now. When the internet is back, this screen loads by itself.',
+    sinConexionParte: 'No connection: what you see may be incomplete.',
+    reintentar: 'Try again',
     ayuda: 'Help and support',
     cerrar: 'Close',
     ahora: 'now',
@@ -370,6 +392,15 @@ const TEXTOS_PANEL = {
 }
 const enIngles = computed(() => auth.rol === 'comprador' && idioma.value === 'en')
 const tl = computed(() => TEXTOS_PANEL[enIngles.value ? 'en' : 'es'])
+
+// La pantalla se queda sin datos por el internet: se carga otra vez entera
+const vuelta = ref(0)
+function cargarDeNuevo () {
+  empezarPantalla()
+  vuelta.value++
+  cargarNotificaciones()
+}
+alVolverLaConexion(cargarDeNuevo)
 
 const etiquetaRol = computed(() => {
   const nombres = { productor: 'Productor', verificador: 'Verificador', administrador: 'Administrador', comprador: tl.value.comprador }
@@ -789,18 +820,18 @@ cargarColorSistema()
 const dlgAyuda = ref(false)
 const ayudaPorRol = {
   productor: [
-    { icono: 'map', titulo: 'Registrar una parcela', texto: 'Andá a "Parcelas" → "Nueva parcela", marcá la ubicación en el mapa y completá el tamaño y tipo de suelo.' },
+    { icono: 'map', titulo: 'Registrar una parcela', texto: 'Ve a "Parcelas" → "Nueva parcela", marca la ubicación en el mapa y completa el tamaño y tipo de suelo.' },
     { icono: 'agriculture', titulo: 'Registrar una cosecha', texto: 'En "Producción" → "Registrar cosecha". Se genera un código de lote único automáticamente.' },
-    { icono: 'eco', titulo: 'Diagnóstico de plagas', texto: 'En "Calidad" subí una foto de la hoja o el fruto, la IA te dice si hay signos de enfermedad.' },
+    { icono: 'eco', titulo: 'Diagnóstico de plagas', texto: 'En "Calidad" sube una foto de la hoja o el fruto, la IA te dice si hay signos de enfermedad.' },
     { icono: 'verified', titulo: 'Solicitar verificación', texto: 'En "Producción", cada lote tiene un botón "Solicitar verificación" para que el Verificador lo revise.' },
     { icono: 'storefront', titulo: 'Compradores interesados', texto: 'En tu Inicio ves cuántos compradores pidieron tus lotes o una muestra, de qué países, y qué dijeron cuando les llegó.' },
-    { icono: 'support_agent', titulo: '¿Problemas?', texto: 'Contactá al administrador del sistema desde tu institución o asociación cafetalera.' }
+    { icono: 'support_agent', titulo: '¿Problemas?', texto: 'Contacta al administrador del sistema desde tu institución o asociación cafetalera.' }
   ],
   verificador: [
     { icono: 'inbox', titulo: 'Bandeja de solicitudes', texto: 'En el menú lateral, "Pendientes" muestra los lotes que los productores enviaron a revisión.' },
-    { icono: 'visibility', titulo: 'Revisar un lote', texto: 'Hacé clic en "Revisar" para ver el mapa de la parcela, el procesamiento y los controles de calidad antes de decidir.' },
-    { icono: 'rule', titulo: 'Resolver una solicitud', texto: 'Elegí "Verificado", "Observado" (si falta corregir algo) o "Rechazado", y dejá una observación si corresponde.' },
-    { icono: 'history', titulo: 'Mi historial', texto: 'En este menú de ajustes podés ver todas las verificaciones que vos mismo resolviste.' }
+    { icono: 'visibility', titulo: 'Revisar un lote', texto: 'Haz clic en "Revisar" para ver el mapa de la parcela, el procesamiento y los controles de calidad antes de decidir.' },
+    { icono: 'rule', titulo: 'Resolver una solicitud', texto: 'Elige "Verificado", "Observado" (si falta corregir algo) o "Rechazado", y deja una observación si corresponde.' },
+    { icono: 'history', titulo: 'Mi historial', texto: 'En este menú de ajustes puedes ver todas las verificaciones que tú mismo resolviste.' }
   ],
   comprador: [
     { icono: 'local_cafe', titulo: 'Buscar café', texto: 'En "Café disponible" filtra por departamento, proceso, altura o puntaje. "Ver su historia" te muestra la parcela, cada etapa y la calidad.' },
@@ -825,15 +856,35 @@ const ayudaPorRol = {
   administrador: [
     { icono: 'shopping_bag', titulo: 'Pedidos de compradores', texto: 'En "Pedidos" ves lo que piden los compradores desde el catálogo. Contéstales, hazles una oferta con precio o mándales la muestra. Cuando aceptan, véndeles el lote con "Venderle".' },
     { icono: 'person_add', titulo: 'Aprobar cuentas nuevas', texto: 'En el Panel, las cuentas de productores recién registrados aparecen como "Pendientes" hasta que las apruebes.' },
-    { icono: 'group_add', titulo: 'Crear Verificador/Administrador', texto: 'Esos 2 roles no se auto-registran: los creás vos mismo desde el Panel, botón "Crear cuenta".' },
+    { icono: 'group_add', titulo: 'Crear Verificador/Administrador', texto: 'Esos 2 roles no se auto-registran: los creas tú mismo desde el Panel, botón "Crear cuenta".' },
     { icono: 'local_shipping', titulo: 'Autorizar exportación', texto: 'Un lote aparece en "Exportación" recién cuando el Verificador ya lo marcó como "Verificado".' },
-    { icono: 'history', titulo: 'Auditoría', texto: 'Revisá el historial completo de cambios de cuentas y acciones del sistema en "Auditoría".' }
+    { icono: 'history', titulo: 'Auditoría', texto: 'Revisa el historial completo de cambios de cuentas y acciones del sistema en "Auditoría".' }
   ]
 }
 const ayudaRol = computed(() => (enIngles.value ? ayudaPorRol.compradorEn : ayudaPorRol[auth.rol]) || [])
 </script>
 
 <style scoped>
+/* Sin internet: en lugar de la pantalla, o arriba si llegó una parte */
+.sin-conexion {
+  padding: 40px 20px;
+  text-align: center;
+  border: 1px solid rgba(141, 110, 99, .45);
+  border-radius: 12px;
+  background: var(--fondo-tarjeta, rgba(255, 255, 255, .55));
+}
+.sin-conexion--parte {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 12px;
+  text-align: left;
+}
+.sin-conexion--parte .col {
+  flex: 1 1 200px;
+}
+
 /* El header y el drawer deben verse como una sola superficie continua en la
    esquina donde se tocan (antes el header era bg-brown-8 y el drawer un
    degradado mas oscuro con borde propio - se notaba la union, "separado"). */

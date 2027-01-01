@@ -3,7 +3,7 @@
     <div class="row items-center justify-between q-mb-md">
       <div>
         <div class="text-h5 text-brown-9 q-mb-xs">{{ tituloSeccion }}</div>
-        <div class="text-caption text-grey-7">Revisá el origen, procesamiento y calidad de cada lote antes de verificarlo</div>
+        <div class="text-caption text-grey-7">Revisa el origen, procesamiento y calidad de cada lote antes de verificarlo</div>
       </div>
       <div class="contador-solicitudes">{{ verificacion.solicitudes.length }}</div>
     </div>
@@ -345,7 +345,10 @@ async function guardarResolucion () {
     $q.notify({ type: 'positive', message: 'Verificación actualizada.' })
     dlgDetalle.value = false
   } catch (err) {
-    $q.notify({ type: 'negative', message: err.response?.data?.message || 'No se pudo guardar la resolución.' })
+    const cambio = err.response?.data?.cambio === true
+    $q.notify({ type: cambio ? 'warning' : 'negative', timeout: cambio ? 9000 : 5000, message: err.response?.data?.message || 'No se pudo guardar la resolución.' })
+    // Se vuelve a cargar lo que cambio, sin perder lo que ya escribio
+    if (cambio) verificacion.cargarDetalle(solicitudActual.value.id).catch(() => {})
   } finally {
     resolviendo.value = false
   }

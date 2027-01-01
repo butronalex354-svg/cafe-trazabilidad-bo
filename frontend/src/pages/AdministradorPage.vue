@@ -162,7 +162,7 @@
             <span v-if="u.debe_cambiar_password" class="estado-acceso__item estado-acceso--pendiente">
               <q-icon name="hourglass_top" size="14px" /> Falta que cree su contraseña
             </span>
-            <span v-else-if="u.google_id" class="estado-acceso__item">
+            <span v-else-if="u.con_google" class="estado-acceso__item">
               <q-icon name="account_circle" size="14px" /> Entra con Google
             </span>
             <span v-else class="estado-acceso__item estado-acceso--ok">
@@ -597,6 +597,9 @@ alCambiarDatos(() => Promise.all([admin.cargarUsuarios({ rol: filtroRol.value })
 }
 .estado-acceso--ok {
   color: #2e7d32;
+}
+html[data-tema='oscuro'] .estado-acceso--ok {
+  color: #81c784;
 }
 .stat-card {
   background: linear-gradient(165deg, #fff6e6 0%, #f7e4bf 100%);

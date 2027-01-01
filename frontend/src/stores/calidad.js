@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
 import { enSilencio } from '@/utils/enVivo'
+import { turno } from '@/utils/turno'
 
 // Módulo 4 - Calidad (RF06-10): diagnóstico de IA (subida de foto + resultado),
 // alertas automáticas, y control de calidad manual por lote.
@@ -26,12 +27,13 @@ export const useCalidadStore = defineStore('calidad', {
 
   actions: {
     async cargarDiagnosticos (parcelaId = null) {
+      const vigente = turno('calidad.cargarDiagnosticos')
       if (!enSilencio()) this.cargandoDiagnosticos = true
       try {
         const { data } = await api.get('/diagnosticos', { params: parcelaId ? { parcela_id: parcelaId } : {} })
-        this.diagnosticos = data
+        if (vigente()) this.diagnosticos = data
       } finally {
-        this.cargandoDiagnosticos = false
+        if (vigente()) this.cargandoDiagnosticos = false
       }
     },
 
@@ -70,24 +72,25 @@ export const useCalidadStore = defineStore('calidad', {
     async marcarAlertaLeida (id) {
       const { data } = await api.put(`/alertas/${id}/leida`)
       const indice = this.alertas.findIndex(a => a.id === id)
-      if (indice !== -1) this.alertas[indice] = data
+      if (indice !== -1) this.alertas[indice] = { ...this.alertas[indice], ...data }
       return data
     },
 
     async marcarAlertaResuelta (id) {
       const { data } = await api.put(`/alertas/${id}/resuelta`)
       const indice = this.alertas.findIndex(a => a.id === id)
-      if (indice !== -1) this.alertas[indice] = data
+      if (indice !== -1) this.alertas[indice] = { ...this.alertas[indice], ...data }
       return data
     },
 
     async cargarControlesCalidad (cosechaId = null) {
+      const vigente = turno('calidad.cargarControlesCalidad')
       if (!enSilencio()) this.cargandoControlesCalidad = true
       try {
         const { data } = await api.get('/control-calidad', { params: cosechaId ? { cosecha_id: cosechaId } : {} })
-        this.controlesCalidad = data
+        if (vigente()) this.controlesCalidad = data
       } finally {
-        this.cargandoControlesCalidad = false
+        if (vigente()) this.cargandoControlesCalidad = false
       }
     },
 
@@ -100,7 +103,7 @@ export const useCalidadStore = defineStore('calidad', {
     async actualizarControlCalidad (id, payload) {
       const { data } = await api.put(`/control-calidad/${id}`, payload)
       const indice = this.controlesCalidad.findIndex(c => c.id === id)
-      if (indice !== -1) this.controlesCalidad[indice] = data
+      if (indice !== -1) this.controlesCalidad[indice] = { ...this.controlesCalidad[indice], ...data }
       return data
     },
 

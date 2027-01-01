@@ -17,6 +17,14 @@
         <div class="text-caption text-grey-7">Pide uno nuevo al administrador de CaféTrace.</div>
       </div>
 
+      <!-- En la carretera es común abrirlo sin señal -->
+      <div v-else-if="!cargando && !datos" class="caja-tema rounded-borders q-pa-xl text-center" role="alert">
+        <q-icon name="signal_cellular_connected_no_internet_0_bar" size="48px" color="brown-6" class="q-mb-sm" />
+        <div class="text-subtitle1 text-brown-9">No hay señal</div>
+        <div class="text-caption text-grey-7">No se pudo abrir tu viaje. Prueba otra vez cuando vuelva la señal.</div>
+        <q-btn unelevated no-caps color="brown-8" icon="refresh" label="Probar otra vez" class="q-mt-md" @click="reintentar" />
+      </div>
+
       <template v-else-if="!cargando && datos">
         <q-card flat bordered class="caja-tema q-pa-md q-mb-md">
           <div class="text-caption text-grey-7">Lote</div>
@@ -188,6 +196,12 @@ async function cargar () {
   }
 }
 
+async function reintentar () {
+  cargando.value = true
+  await cargar()
+  seguirSiCompartia()
+}
+
 const exportacionMapa = computed(() => {
   const d = datos.value?.destino
   return d ? { ciudad_destino: d.ciudad, pais_destino: d.pais, lat_destino: d.lat, lng_destino: d.lng, medio_transporte: datos.value.medio_transporte } : null
@@ -274,10 +288,12 @@ async function enviar () {
   const cola = leerCola()
   if (!cola.length) return
   enviando = true
+  let salio = false
   const lote = cola.slice(0, 200)
   try {
     const { data } = await api.post(`/chofer/${encodeURIComponent(token)}/posiciones`, { posiciones: lote })
     guardarCola(leerCola().slice(lote.length))
+    salio = true
     if (data.termino) {
       terminar()
       return
@@ -306,7 +322,9 @@ async function enviar () {
   } finally {
     enviando = false
   }
-  if (leerCola().length && compartiendo.value) setTimeout(enviar, 1500)
+  // Si quedaron mas puntos, siguen enseguida. Si fallo, se espera a la proxima
+  // vuelta (30 s): insistir sin señal solo gasta bateria y datos.
+  if (salio && leerCola().length && compartiendo.value) setTimeout(enviar, 1500)
 }
 
 // ---------- Empezar y detener ----------
@@ -383,6 +401,14 @@ function hace (momento) {
   return m < 60 ? `hace ${m} min` : `hace ${Math.round(m / 60)} h`
 }
 
+// Si estaba compartiendo y se recargo la pagina, sigue solo
+function seguirSiCompartia () {
+  let estabaActivo = false
+  try { estabaActivo = localStorage.getItem(CLAVE_ACTIVO) === '1' } catch { /* sin almacenamiento */ }
+  if (datos.value && !termino.value && datos.value.acepto_el && estabaActivo && !compartiendo.value) empezar()
+  else if (pendientes.value) enviar()
+}
+
 onMounted(async () => {
   try { terminoAqui.value = localStorage.getItem(CLAVE_TERMINO) === '1' } catch { /* sin almacenamiento */ }
   pendientes.value = leerCola().length
@@ -390,11 +416,7 @@ onMounted(async () => {
   window.addEventListener('online', enviar)
   document.addEventListener('visibilitychange', alVolverAPantalla)
   relojPantalla = setInterval(() => { ahora.value = Date.now() }, 5000)
-  // Si estaba compartiendo y se recargo la pagina, sigue solo
-  let estabaActivo = false
-  try { estabaActivo = localStorage.getItem(CLAVE_ACTIVO) === '1' } catch { /* sin almacenamiento */ }
-  if (datos.value && !termino.value && datos.value.acepto_el && estabaActivo) empezar()
-  else if (pendientes.value) enviar()
+  seguirSiCompartia()
 })
 
 onBeforeUnmount(() => {

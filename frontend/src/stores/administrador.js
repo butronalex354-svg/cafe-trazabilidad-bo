@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
 import { enSilencio } from '@/utils/enVivo'
 import { aFormData, descargarDesdeApi } from '@/utils/descargas'
+import { turno } from '@/utils/turno'
 
 // Panel del Administrador: aprobacion de cuentas (RF25) y reportes
 // generales de supervision del sistema.
@@ -32,28 +33,29 @@ export const useAdministradorStore = defineStore('administrador', {
 
   actions: {
     async cargarUsuarios ({ rol = null, estado = null } = {}) {
+      const vigente = turno('administrador.cargarUsuarios')
       if (!enSilencio()) this.cargando = true
       try {
         const params = {}
         if (rol) params.rol = rol
         if (estado) params.estado = estado
         const { data } = await api.get('/administrador/usuarios', { params })
-        this.usuarios = data
+        if (vigente()) this.usuarios = data
       } finally {
-        this.cargando = false
+        if (vigente()) this.cargando = false
       }
     },
 
     async aprobarUsuario (id) {
       const { data } = await api.put(`/administrador/usuarios/${id}/aprobar`)
       const indice = this.usuarios.findIndex(u => u.id === id)
-      if (indice !== -1) this.usuarios[indice] = data.usuario
+      if (indice !== -1) this.usuarios[indice] = { ...this.usuarios[indice], ...data.usuario }
     },
 
     async rechazarUsuario (id) {
       const { data } = await api.put(`/administrador/usuarios/${id}/rechazar`)
       const indice = this.usuarios.findIndex(u => u.id === id)
-      if (indice !== -1) this.usuarios[indice] = data.usuario
+      if (indice !== -1) this.usuarios[indice] = { ...this.usuarios[indice], ...data.usuario }
     },
 
     async crearUsuario (datos) {
@@ -65,7 +67,7 @@ export const useAdministradorStore = defineStore('administrador', {
     async desactivarUsuario (id) {
       const { data } = await api.put(`/administrador/usuarios/${id}/desactivar`)
       const indice = this.usuarios.findIndex(u => u.id === id)
-      if (indice !== -1) this.usuarios[indice] = data.usuario
+      if (indice !== -1) this.usuarios[indice] = { ...this.usuarios[indice], ...data.usuario }
     },
 
     // password: la temporal para la persona; passwordAdmin: la del
@@ -89,7 +91,7 @@ export const useAdministradorStore = defineStore('administrador', {
     async reactivarUsuario (id) {
       const { data } = await api.put(`/administrador/usuarios/${id}/reactivar`)
       const indice = this.usuarios.findIndex(u => u.id === id)
-      if (indice !== -1) this.usuarios[indice] = data.usuario
+      if (indice !== -1) this.usuarios[indice] = { ...this.usuarios[indice], ...data.usuario }
     },
 
     async cargarReportes () {
@@ -100,16 +102,18 @@ export const useAdministradorStore = defineStore('administrador', {
     // Auditoría de a 20: con "agregar" trae la página siguiente ("Ver más")
     // y la suma a la lista; sin "agregar" empieza de nuevo con los filtros.
     async cargarAuditoria (filtros = {}, { agregar = false } = {}) {
+      const vigente = turno('administrador.cargarAuditoria')
       if (!enSilencio()) this.cargandoAuditoria = true
       try {
         const pagina = agregar ? this.auditoriaPagina + 1 : 1
         const { data } = await api.get('/administrador/auditoria', { params: { ...filtros, pagina } })
+        if (!vigente()) return
         this.auditoria = agregar ? [...this.auditoria, ...data.registros] : data.registros
         this.auditoriaTotal = data.total
         this.auditoriaHayMas = data.hay_mas
         this.auditoriaPagina = data.pagina
       } finally {
-        this.cargandoAuditoria = false
+        if (vigente()) this.cargandoAuditoria = false
       }
     },
 
@@ -189,8 +193,9 @@ export const useAdministradorStore = defineStore('administrador', {
     },
 
     async cargarPedidos (estado = 'abiertos') {
+      const vigente = turno('administrador.cargarPedidos')
       const { data } = await api.get('/administrador/pedidos', { params: { estado } })
-      this.pedidos = data
+      if (vigente()) this.pedidos = data
       if (estado === 'abiertos') this.pedidosPendientes = data.filter(p => ['pendiente', 'aceptado'].includes(p.estado)).length
       return data
     },
@@ -241,29 +246,31 @@ export const useAdministradorStore = defineStore('administrador', {
     },
 
     async cargarReclamos (estado = null) {
+      const vigente = turno('administrador.cargarReclamos')
       if (!enSilencio()) this.cargando = true
       try {
         const { data } = await api.get('/administrador/reclamos', { params: estado ? { estado } : {} })
-        this.reclamos = data
+        if (vigente()) this.reclamos = data
       } finally {
-        this.cargando = false
+        if (vigente()) this.cargando = false
       }
     },
 
     async atenderReclamo (id, respuesta = null) {
       const { data } = await api.put(`/administrador/reclamos/${id}/atender`, { respuesta })
       const indice = this.reclamos.findIndex(r => r.id === id)
-      if (indice !== -1) this.reclamos[indice] = data.reclamo
+      if (indice !== -1) this.reclamos[indice] = { ...this.reclamos[indice], ...data.reclamo }
       return data
     },
 
     async buscarLotes (filtros = {}) {
+      const vigente = turno('administrador.buscarLotes')
       if (!enSilencio()) this.cargando = true
       try {
         const { data } = await api.get('/administrador/lotes/buscar', { params: filtros })
-        this.resultadosBusqueda = data
+        if (vigente()) this.resultadosBusqueda = data
       } finally {
-        this.cargando = false
+        if (vigente()) this.cargando = false
       }
     }
   }

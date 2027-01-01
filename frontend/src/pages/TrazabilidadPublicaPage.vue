@@ -20,9 +20,18 @@
       <q-inner-loading :showing="cargando" color="brown-8" />
 
       <div v-if="!cargando && error" class="caja-tema rounded-borders q-pa-xl text-center">
-        <q-icon name="search_off" size="48px" color="brown-6" class="q-mb-sm" />
-        <div class="text-subtitle1 text-brown-9">{{ t.noEncontrado }}</div>
-        <div class="text-caption text-grey-7">{{ t.revisaCodigo }}</div>
+        <!-- Sin internet no se puede decir que el lote no existe: parecería café falso -->
+        <template v-if="error === 'conexion'">
+          <q-icon name="cloud_off" size="48px" color="brown-6" class="q-mb-sm" />
+          <div class="text-subtitle1 text-brown-9">{{ t.sinConexion }}</div>
+          <div class="text-caption text-grey-7">{{ t.sinConexionAyuda }}</div>
+          <q-btn unelevated no-caps color="brown-8" icon="refresh" :label="t.reintentar" class="q-mt-md" @click="cargarLote" />
+        </template>
+        <template v-else>
+          <q-icon name="search_off" size="48px" color="brown-6" class="q-mb-sm" />
+          <div class="text-subtitle1 text-brown-9">{{ t.noEncontrado }}</div>
+          <div class="text-caption text-grey-7">{{ t.revisaCodigo }}</div>
+        </template>
       </div>
 
       <template v-else-if="!cargando && lote">
@@ -366,7 +375,10 @@ const TEXTOS = {
     verMas: 'Ver más',
     verMenos: 'Ver menos',
     noEncontrado: 'No encontramos ese lote',
-    revisaCodigo: 'Revisá que el código de trazabilidad sea correcto.',
+    sinConexion: 'No se pudo consultar el lote',
+    sinConexionAyuda: 'Revisa tu internet y prueba otra vez.',
+    reintentar: 'Reintentar',
+    revisaCodigo: 'Revisa que el código de trazabilidad sea correcto.',
     cosechado: 'Cosechado el',
     productor: 'Productor',
     whatsapp: 'Contactar al productor por WhatsApp',
@@ -449,6 +461,9 @@ const TEXTOS = {
     verMas: 'Show more',
     verMenos: 'Show less',
     noEncontrado: "We couldn't find that lot",
+    sinConexion: 'The lot could not be checked',
+    sinConexionAyuda: 'Check your internet connection and try again.',
+    reintentar: 'Try again',
     revisaCodigo: 'Check that the traceability code is correct.',
     cosechado: 'Harvested on',
     productor: 'Producer',
@@ -614,10 +629,10 @@ async function cargarLote () {
     error.value = false
   }
   try {
-    const { data } = await api.get(`/trazabilidad/${route.params.codigo}`)
+    const { data } = await api.get(`/trazabilidad/${encodeURIComponent(route.params.codigo)}`)
     lote.value = data
-  } catch {
-    if (!silencioso) error.value = true
+  } catch (err) {
+    if (!silencioso) error.value = err.response?.status === 404 ? 'no_existe' : 'conexion'
   } finally {
     cargando.value = false
   }
@@ -839,5 +854,9 @@ onMounted(() => {
   border-radius: 12px;
   background: rgba(232, 245, 233, 0.7);
   color: #1b5e20;
+}
+html[data-tema='oscuro'] .precio {
+  background: rgba(67, 160, 71, 0.14);
+  color: #a5d6a7;
 }
 </style>

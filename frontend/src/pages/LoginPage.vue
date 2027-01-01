@@ -152,6 +152,7 @@
 </template>
 
 <script setup>
+import { marcarInicioGoogle } from '@/utils/inicioGoogle'
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
@@ -236,6 +237,7 @@ const t = useTextos({
 function onGoogleClick () {
   // Navegacion de pagina completa (no axios): el backend redirige a Google
   // y, al volver, redirige a /auth/google/callback con el token.
+  marcarInicioGoogle()
   window.location.href = `${BACKEND_URL}/api/auth/google/redirect`
 }
 
@@ -243,7 +245,8 @@ const MENSAJES_ERROR_GOOGLE = {
   pendiente: 'Tu solicitud todavía está en revisión. Cuando el administrador la acepte te llegará un correo.',
   rechazado: 'Tu cuenta fue rechazada. Contacta al administrador.',
   desactivado: 'Tu cuenta fue desactivada por un administrador.',
-  fallo: 'No se pudo iniciar sesión con Google. Intenta de nuevo.'
+  fallo: 'No se pudo iniciar sesión con Google. Intenta de nuevo.',
+  sin_correo: 'Google no nos confirmó tu correo. Entra con otra cuenta de Google o con tu correo y contraseña.'
 }
 
 onMounted(() => {

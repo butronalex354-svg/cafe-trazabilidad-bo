@@ -341,7 +341,7 @@ alCambiarDatos(cargar)
   text-align: center;
 }
 .resumen__item--cero {
-  opacity: 0.55;
+  opacity: 0.7;
 }
 .resumen__numero {
   font-size: 1.4rem;
@@ -352,5 +352,12 @@ alCambiarDatos(cargar)
 .resumen__texto {
   font-size: 0.75rem;
   line-height: 1.25;
+}
+html[data-tema='oscuro'] .resumen__item {
+  background: rgba(224, 168, 74, 0.1);
+  color: #d8c4a4;
+}
+html[data-tema='oscuro'] .resumen__numero {
+  color: #f5ead8;
 }
 </style>

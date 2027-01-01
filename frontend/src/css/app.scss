@@ -169,8 +169,24 @@ html[data-tema="oscuro"] {
   .text-grey-4, .text-grey-5, .text-grey-6 {
     color: #cabfae !important;
   }
+  // Los demas colores de texto estan pensados para fondo claro: aqui van sus
+  // versiones claras (rojo, verde, azul...). Menos los que llevan su propio
+  // fondo clarito, que se leen bien como estan.
+  @each $color, $claro in (
+    ('negative', #ff8a80), ('red-7', #ff8a80), ('red-8', #ff8a80),
+    ('green-7', #81c784), ('green-8', #81c784), ('green-9', #a5d6a7),
+    ('teal-7', #4db6ac), ('teal-8', #4db6ac), ('teal-9', #4db6ac),
+    ('blue-7', #64b5f6), ('indigo-7', #9fa8da),
+    ('purple-6', #ce93d8), ('purple-7', #ce93d8), ('purple-8', #ce93d8),
+    ('brown-5', #d7b98a), ('brown-6', #d7b98a),
+    ('orange-9', #ffb74d), ('deep-orange-7', #ffab91), ('deep-orange-8', #ffab91)
+  ) {
+    .text-#{$color}:not(.bg-green-1, .bg-green-1 *, .bg-orange-1, .bg-orange-1 *, .bg-amber-1, .bg-amber-1 *, .bg-blue-1, .bg-blue-1 *) {
+      color: $claro !important;
+    }
+  }
 
-  .bg-white, .bg-grey-1, .bg-grey-2 {
+  .bg-white, .bg-grey-1, .bg-grey-2, .bg-grey-3 {
     background: #2d2419 !important;
   }
   .q-field--outlined .q-field__control {
@@ -194,8 +210,15 @@ html[data-tema="oscuro"] {
   }
   // La etiqueta ("Parcela", "Lote", etc.) y los iconos chicos del campo
   // (flecha del select, calendario...) tambien vienen en negro por defecto.
-  .q-field__label, .q-field__marginal, .q-field__bottom {
+  .q-field__label, .q-field__marginal, .q-field__bottom, .q-field__prefix, .q-field__suffix {
     color: #c9b79a !important;
+  }
+
+  // El calendario tambien trae su fondo blanco: los dias quedaban en letra
+  // blanca sobre blanco.
+  .q-date, .q-time {
+    background: #2a2018 !important;
+    color: #f0e6d8 !important;
   }
 
   // Las tablas (q-table) traen su propia tarjeta, con fondo blanco Y texto
@@ -224,6 +247,25 @@ html[data-tema="oscuro"] {
   .stat-numero {
     color: #f0dfc0 !important;
   }
+}
+
+// De dia, el gris, el verde y el naranja de Quasar casi no se leen sobre el
+// fondo dorado: van un poco mas oscuros.
+html:not([data-tema="oscuro"]) {
+  .text-grey-6, .text-grey-7 {
+    color: #6b5c4c !important;
+  }
+  .text-green-7, .text-green-8, .text-positive {
+    color: #2e7d32 !important;
+  }
+  .text-orange-9 {
+    color: #b54708 !important;
+  }
+}
+// Letra blanca sobre ambar ("Pendiente", "Sin responder"): mejor oscura
+.q-badge.bg-amber-8, .q-chip.bg-amber-8, .q-badge.bg-warning, .q-chip.bg-warning,
+.bg-amber-4.text-brown-9, .bg-amber-4.text-brown-8 {
+  color: #3a2410 !important;
 }
 
 // Evita que aparezca una barra de scroll horizontal fea cuando algo se
@@ -411,4 +453,43 @@ html, body, #q-app, .q-layout {
   border-radius: 22px;
   min-height: calc(100vh - 74px) !important;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+
+// Listas en el celular: si el texto y los botones (o la etiqueta) no entran en
+// una fila, los botones bajan al renglon siguiente. Antes el texto quedaba de
+// una palabra por renglon, con el boton encima.
+.q-page .q-item__label,
+.pagina-publica .q-item__label {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 599px) {
+  .q-page .q-item,
+  .pagina-publica .q-item {
+    flex-wrap: wrap;
+    row-gap: 6px;
+
+    > .q-item__section--main {
+      flex-basis: 170px;
+    }
+    > .q-item__section--side:not(.q-item__section--avatar) {
+      margin-left: auto;
+    }
+  }
+}
+
+// Una etiqueta larga (el nombre de un sello) pasa a otro renglon en vez de
+// salirse de su borde.
+.q-chip--dense {
+  height: auto;
+  min-height: 1.5em;
+}
+.q-chip--dense .q-chip__content {
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+// "Cargando" de noche: el velo de Quasar es blanco y daba un destello gris
+html[data-tema='oscuro'] .q-inner-loading {
+  background: rgba(26, 18, 12, 0.6);
 }

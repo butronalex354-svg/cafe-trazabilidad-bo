@@ -530,7 +530,8 @@ const alertaSeleccionada = ref(null)
 function abrirDetalleAlerta (alerta) {
   alertaSeleccionada.value = alerta
   dlgDetalleAlerta.value = true
-  if (!alerta.leida) calidad.marcarAlertaLeida(alerta.id)
+  // (si falla, sigue como no leída y se marca la próxima vez que la abra)
+  if (!alerta.leida) calidad.marcarAlertaLeida(alerta.id).catch(() => {})
 }
 
 async function marcarResueltaDesdeLista (alerta) {

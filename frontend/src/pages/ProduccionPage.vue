@@ -119,8 +119,13 @@
             <div class="column items-end q-gutter-xs">
               <div>
                 <q-btn flat dense round size="sm" icon="qr_code_2" color="brown-7" @click="abrirQr(cosecha)" />
-                <q-btn flat dense round size="sm" icon="edit" color="brown-7" @click="abrirEditarCosecha(cosecha)" />
-                <q-btn flat dense round size="sm" icon="delete" color="negative" @click="confirmarEliminarCosecha(cosecha)" />
+                <template v-if="cosecha.verificacion?.estado !== 'verificado'">
+                  <q-btn flat dense round size="sm" icon="edit" color="brown-7" aria-label="Editar lote" @click="abrirEditarCosecha(cosecha)" />
+                  <q-btn flat dense round size="sm" icon="delete" color="negative" aria-label="Eliminar lote" @click="confirmarEliminarCosecha(cosecha)" />
+                </template>
+                <q-icon v-else name="lock" size="xs" color="brown-5" class="q-mx-sm" aria-label="Lote verificado">
+                  <q-tooltip>Ya está verificado: sus datos no se cambian. Si hay un error, habla con el verificador.</q-tooltip>
+                </q-icon>
               </div>
               <q-btn
                 v-if="!cosecha.verificacion || cosecha.verificacion.estado === 'observado'"
@@ -408,6 +413,9 @@ onMounted(async () => {
   color: #5d4037;
   font-weight: bold;
   margin-bottom: 2px;
+}
+html[data-tema='oscuro'] .barra-tendencia-valor {
+  color: #cabfae;
 }
 .barra-tendencia-pista {
   width: 28px;

@@ -1,6 +1,13 @@
-import { defineStore } from 'pinia'
+import { defineStore, getActivePinia } from 'pinia'
 import { api } from '@/boot/axios'
 import { getToken, getUser, setAuth, clearAuth, updateStoredUser } from '@/utils/authStorage'
+
+// Lo que se cargo para una cuenta (parcelas, pedidos, clientes...) se borra de
+// la memoria al salir o al entrar: en un celular prestado, la persona
+// siguiente no puede ver nada de la anterior.
+function olvidarLoCargado () {
+  getActivePinia()?._s.forEach((store) => { if (store.$id !== 'auth') store.$reset() })
+}
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
@@ -19,11 +26,25 @@ export const useAuthStore = defineStore('auth', {
   },
 
   actions: {
+    entrar (token, user, remember) {
+      olvidarLoCargado()
+      this.token = token
+      this.user = user
+      this.resumenCuenta = null
+      setAuth(token, user, remember)
+    },
+
+    // Otra pestaña de este navegador entro o salio: esta hace lo mismo
+    seguirOtraPestana () {
+      if (getToken() === this.token) return
+      if (this.token) return window.location.reload()
+      this.token = getToken()
+      this.user = getUser()
+    },
+
     async login (email, password, remember = true) {
       const { data } = await api.post('/login', { email, password })
-      this.token = data.token
-      this.user = data.user
-      setAuth(data.token, data.user, remember)
+      this.entrar(data.token, data.user, remember)
       return data.user
     },
 
@@ -32,12 +53,10 @@ export const useAuthStore = defineStore('auth', {
     // y pedir los datos del usuario, ya que /auth/google/callback no
     // devuelve JSON (es un redirect, no una llamada axios).
     async loginConToken (token, remember = true) {
-      this.token = token
       const { data: user } = await api.get('/me', {
         headers: { Authorization: `Bearer ${token}` }
       })
-      this.user = user
-      setAuth(token, user, remember)
+      this.entrar(token, user, remember)
       return user
     },
 
@@ -67,9 +86,7 @@ export const useAuthStore = defineStore('auth', {
     // El comprador entra al momento: el registro ya devuelve su token
     async registrarComprador (datos) {
       const { data } = await api.post('/register', { ...datos, tipo: 'comprador' })
-      this.token = data.token
-      this.user = data.user
-      setAuth(data.token, data.user, true)
+      this.entrar(data.token, data.user, true)
       return data
     },
 
@@ -132,6 +149,7 @@ export const useAuthStore = defineStore('auth', {
       this.user = null
       this.resumenCuenta = null
       clearAuth()
+      olvidarLoCargado()
     }
   }
 })

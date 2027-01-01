@@ -7,7 +7,7 @@ import {
 } from 'vue-router'
 
 import routes from './routes.js'
-import { getToken, getUser } from '@/utils/authStorage'
+import { clearAuth, getToken, getUser } from '@/utils/authStorage'
 
 /*
  * If not building with SSR mode, you can
@@ -34,8 +34,15 @@ export default defineRouter((/* { store, ssrContext } */) => {
   })
 
   Router.beforeEach((to) => {
-    const token = getToken()
+    let token = getToken()
     const user = getUser()
+
+    // Lo guardado en el navegador se daño (hay sesion pero no se sabe de
+    // quien): se empieza de nuevo, en vez de quedar atrapado en "no existe"
+    if (token && !user?.rol) {
+      clearAuth()
+      token = null
+    }
 
     // El inicio publico: con sesion se va directo a su panel (como en AutoMaster)
     if (to.meta.inicio && token && user?.rol) {

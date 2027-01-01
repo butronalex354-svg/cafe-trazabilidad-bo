@@ -1,7 +1,7 @@
 <template>
   <q-page class="q-pa-md pagina-tema">
     <div class="text-h5 text-brown-9 q-mb-xs">Mi historial</div>
-    <div class="text-caption text-grey-7 q-mb-md">Verificaciones que vos mismo resolviste</div>
+    <div class="text-caption text-grey-7 q-mb-md">Verificaciones que tú mismo resolviste</div>
 
     <q-inner-loading :showing="cargando" />
 

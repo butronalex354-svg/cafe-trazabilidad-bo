@@ -264,6 +264,7 @@ onMounted(cargar)
   outline-offset: 2px;
 }
 .productor__nombre {
+  overflow-wrap: anywhere;
   font-size: 1.05rem;
   font-weight: 700;
   line-height: 1.25;

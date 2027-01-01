@@ -544,19 +544,22 @@ alCambiarDatos(() => Promise.all([produccion.cargarPerfil(), produccion.cargarPa
   align-items: center;
   gap: 8px;
   font-size: 14px;
-  color: #4a3a2a;
+  color: var(--color-texto-oscuro);
 }
 
 .parcela-titulo {
   font-weight: 600;
   font-size: 15px;
   line-height: 1.5;
-  color: #4a3a2a;
+  color: var(--color-texto-oscuro);
 }
 .parcela-subtitulo {
   font-size: 13px;
   line-height: 1.5;
   color: #6b5641;
+}
+html[data-tema='oscuro'] .parcela-subtitulo {
+  color: #cabfae;
 }
 
 /* La fila del encabezado (icono + titulo + subtitulo) traia una altura fija

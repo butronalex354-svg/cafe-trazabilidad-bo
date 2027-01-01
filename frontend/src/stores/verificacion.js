@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
 import { enSilencio } from '@/utils/enVivo'
+import { turno } from '@/utils/turno'
 
 // Módulo 6 - Verificación (RF14-17): bandeja de solicitudes del Verificador,
 // revisión de evidencia del lote y cambio de estado.
@@ -17,12 +18,13 @@ export const useVerificacionStore = defineStore('verificacion', {
 
   actions: {
     async cargarSolicitudes (estado = null) {
+      const vigente = turno('verificacion.cargarSolicitudes')
       if (!enSilencio()) this.cargando = true
       try {
         const { data } = await api.get('/verificador/solicitudes', { params: estado ? { estado } : {} })
-        this.solicitudes = data
+        if (vigente()) this.solicitudes = data
       } finally {
-        this.cargando = false
+        if (vigente()) this.cargando = false
       }
     },
 
@@ -32,8 +34,9 @@ export const useVerificacionStore = defineStore('verificacion', {
     },
 
     async cargarDetalle (id) {
+      const vigente = turno('verificacion.cargarDetalle')
       const { data } = await api.get(`/verificador/solicitudes/${id}`)
-      this.detalle = data
+      if (vigente()) this.detalle = data
       return data
     },
 
@@ -46,9 +49,12 @@ export const useVerificacionStore = defineStore('verificacion', {
     },
 
     async resolver (id, { estado, observaciones }) {
-      const { data } = await api.put(`/verificador/solicitudes/${id}`, { estado, observaciones })
+      // La huella dice que version del lote se estuvo mirando: si el productor
+      // cambio algo mientras tanto, el sistema avisa en vez de aprobar a ciegas
+      const huella = this.detalle?.verificacion?.id === id ? this.detalle.huella : undefined
+      const { data } = await api.put(`/verificador/solicitudes/${id}`, { estado, observaciones, huella })
       const idx = this.solicitudes.findIndex(s => s.id === id)
-      if (idx !== -1) this.solicitudes[idx] = data.verificacion
+      if (idx !== -1) this.solicitudes[idx] = { ...this.solicitudes[idx], ...data.verificacion }
       this.cargarContadorPendientes()
       return data
     }

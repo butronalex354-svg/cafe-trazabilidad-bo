@@ -4,7 +4,7 @@
     <div class="text-caption text-grey-7 q-mb-md">Búsqueda y filtrado general de lotes por productor, parcela, fecha o estado (RF26)</div>
 
     <div class="row q-col-gutter-sm q-mb-md">
-      <div class="col-12 col-sm-4">
+      <div class="col-12 col-md-4">
         <q-input
           v-model="filtros.q"
           label="Buscar por código, variedad, parcela o productor"
@@ -17,7 +17,7 @@
           <template v-slot:append><q-icon name="search" /></template>
         </q-input>
       </div>
-      <div class="col-6 col-sm-3">
+      <div class="col-6 col-md-2">
         <q-select
           v-model="filtros.estado_verificacion"
           :options="opcionesVerificacion"
@@ -29,7 +29,7 @@
           bg-color="white"
         />
       </div>
-      <div class="col-6 col-sm-2">
+      <div class="col-6 col-md-2">
         <q-select
           v-model="filtros.estado_inventario"
           :options="opcionesInventario"
@@ -41,12 +41,25 @@
           bg-color="white"
         />
       </div>
-      <div class="col-6 col-sm-3">
+      <div class="col-6 col-md-2">
         <q-input v-model="filtros.desde" label="Desde" dense outlined readonly bg-color="white">
           <template v-slot:append>
             <q-icon name="event" class="cursor-pointer">
               <q-popup-proxy cover transition-show="scale" transition-hide="scale">
                 <q-date v-model="filtros.desde" mask="YYYY-MM-DD" color="brown-8" today-btn minimal>
+                  <div class="row items-center justify-end"><q-btn v-close-popup label="Cerrar" color="brown-8" flat /></div>
+                </q-date>
+              </q-popup-proxy>
+            </q-icon>
+          </template>
+        </q-input>
+      </div>
+      <div class="col-6 col-md-2">
+        <q-input v-model="filtros.hasta" label="Hasta" dense outlined readonly bg-color="white">
+          <template v-slot:append>
+            <q-icon name="event" class="cursor-pointer">
+              <q-popup-proxy cover transition-show="scale" transition-hide="scale">
+                <q-date v-model="filtros.hasta" mask="YYYY-MM-DD" color="brown-8" today-btn minimal>
                   <div class="row items-center justify-end"><q-btn v-close-popup label="Cerrar" color="brown-8" flat /></div>
                 </q-date>
               </q-popup-proxy>
@@ -66,7 +79,7 @@
     <div v-if="!admin.cargando && admin.resultadosBusqueda.length === 0" class="caja-tema rounded-borders q-pa-xl text-center">
       <q-icon name="travel_explore" size="48px" color="brown-6" class="q-mb-sm" />
       <div class="text-subtitle1 text-brown-9">Sin resultados</div>
-      <div class="text-caption text-grey-7">Probá cambiando los filtros o el texto de búsqueda.</div>
+      <div class="text-caption text-grey-7">Prueba cambiando los filtros o el texto de búsqueda.</div>
     </div>
 
     <q-list v-else bordered separator class="rounded-borders caja-tema">
@@ -159,7 +172,7 @@ import { alCambiarDatos } from '@/utils/enVivo'
 const admin = useAdministradorStore()
 const route = useRoute()
 
-const filtros = ref({ q: '', estado_verificacion: null, estado_inventario: null, desde: '' })
+const filtros = ref({ q: '', estado_verificacion: null, estado_inventario: null, desde: '', hasta: '' })
 
 const opcionesVerificacion = [
   { label: 'Cualquier verificación', value: null },
@@ -209,14 +222,15 @@ function buscar () {
     q: filtros.value.q || undefined,
     estado_verificacion: filtros.value.estado_verificacion || undefined,
     estado_inventario: filtros.value.estado_inventario || undefined,
-    desde: filtros.value.desde || undefined
+    desde: filtros.value.desde || undefined,
+    hasta: filtros.value.hasta || undefined
   })
 }
 
 alCambiarDatos(buscar)
 
 function limpiar () {
-  filtros.value = { q: '', estado_verificacion: null, estado_inventario: null, desde: '' }
+  filtros.value = { q: '', estado_verificacion: null, estado_inventario: null, desde: '', hasta: '' }
   buscar()
 }
 

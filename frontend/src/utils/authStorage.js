@@ -2,14 +2,22 @@
 // si "recordarme" esta marcado, o en sessionStorage (se borra al cerrar el navegador)
 // si no lo esta. Estas funciones centralizan esa logica para que el store, el
 // router y el interceptor de axios lean siempre del mismo lugar.
+//
+// Si esta pestaña tiene su propia sesion, esa manda: si en otra pestaña entra
+// otra persona con "recordarme", esta no pasa a usar la cuenta ajena.
+const donde = () => (sessionStorage.getItem('token') ? sessionStorage : localStorage)
 
 export function getToken () {
-  return localStorage.getItem('token') || sessionStorage.getItem('token')
+  return donde().getItem('token')
 }
 
 export function getUser () {
-  const raw = localStorage.getItem('user') || sessionStorage.getItem('user')
-  return JSON.parse(raw || 'null')
+  try {
+    return JSON.parse(donde().getItem('user') || 'null')
+  } catch {
+    // Si lo guardado se daño, es como no haber entrado (y no una pantalla en blanco)
+    return null
+  }
 }
 
 export function setAuth (token, user, remember) {
@@ -25,8 +33,7 @@ export function setAuth (token, user, remember) {
 // sin tener que saber si se guardo con "recordarme" (localStorage) o no
 // (sessionStorage) - se actualiza el que efectivamente tenga el token.
 export function updateStoredUser (user) {
-  const target = localStorage.getItem('token') ? localStorage : sessionStorage
-  target.setItem('user', JSON.stringify(user))
+  donde().setItem('user', JSON.stringify(user))
 }
 
 export function clearAuth () {

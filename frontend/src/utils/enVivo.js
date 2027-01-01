@@ -15,6 +15,7 @@ import { getCurrentInstance, onBeforeUnmount } from 'vue'
 import { Notify } from 'quasar'
 import { api } from '@/boot/axios'
 import { idioma } from '@/utils/idioma'
+import { empezarPantalla, sinConexion } from '@/utils/conexion'
 
 const CADA_DATOS = 15000
 const CADA_VERSION = 60000
@@ -67,6 +68,13 @@ function ponerAlDia () {
   return Promise.all(tareas)
 }
 
+// Volvió la conexión: la pantalla que se había quedado sin datos se carga de nuevo
+let alVolver = null
+export function alVolverLaConexion (fn) {
+  alVolver = fn
+  if (getCurrentInstance()) onBeforeUnmount(() => { if (alVolver === fn) alVolver = null })
+}
+
 let revisandoDatos = false
 async function revisarDatos () {
   if (document.hidden || revisandoDatos) return
@@ -76,7 +84,8 @@ async function revisarDatos () {
     const nueva = String(data?.version ?? '')
     const cambio = marca !== null && nueva !== marca
     marca = nueva
-    if (cambio) await ponerAlDia()
+    if (sinConexion.value && alVolver && !escribio && !hayAlgoAbierto()) alVolver()
+    else if (cambio) await ponerAlDia()
   } catch {
     // Sin conexión: se vuelve a intentar en la próxima vuelta
   } finally {
@@ -188,6 +197,7 @@ export function iniciarEnVivo (router) {
 
   router.afterEach((to, from) => {
     escribio = false
+    if (to.path !== from.path) empezarPantalla()
     if (hayVersionNueva && from.matched.length) recargar()
   })
   router.onError((error, to) => {
@@ -204,6 +214,7 @@ export function iniciarEnVivo (router) {
     intentarRecargar()
   })
 
+  window.addEventListener('online', revisarDatos)
   setInterval(revisarDatos, CADA_DATOS)
   setInterval(revisarVersion, CADA_VERSION)
   setInterval(intentarRecargar, CADA_REINTENTO)

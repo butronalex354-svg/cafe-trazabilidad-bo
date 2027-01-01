@@ -35,8 +35,9 @@
       <p v-else-if="mensajeBusqueda" class="buscador-dir__mensaje">{{ mensajeBusqueda }}</p>
     </div>
 
-    <div class="mapa-ubicacion" :class="{ 'mapa-ubicacion--error': error }" :style="{ height }">
-      <div ref="contenedor" class="mapa-ubicacion__mapa" :class="`mapa-ubicacion__mapa--${capa}`" />
+    <div class="mapa-ubicacion" :class="[`mapa-ubicacion--${capa}`, { 'mapa-ubicacion--error': error }]" :style="{ height }">
+      <!-- (sin :class aquí: Leaflet pone las suyas en este div, y al cambiar una Vue las borraría todas) -->
+      <div ref="contenedor" class="mapa-ubicacion__mapa" />
 
       <!-- Tipo de mapa: estándar, satélite o relieve -->
       <div class="capas" role="group" aria-label="Tipo de mapa">
@@ -441,6 +442,9 @@ onBeforeUnmount(() => {
   color: #6d4c41;
   font-size: 0.82rem;
 }
+html[data-tema='oscuro'] .buscador-dir__mensaje {
+  color: #cabfae;
+}
 .resultados {
   position: absolute;
   top: calc(100% + 6px);
@@ -507,13 +511,13 @@ onBeforeUnmount(() => {
   height: 100%;
 }
 /* Mientras cargan las fotos, el fondo es del color del mar de cada mapa (no el gris de Leaflet) */
-.mapa-ubicacion__mapa--satelite.leaflet-container {
+.mapa-ubicacion--satelite .mapa-ubicacion__mapa {
   background: #0d2433;
 }
-.mapa-ubicacion__mapa--estandar.leaflet-container {
+.mapa-ubicacion--estandar .mapa-ubicacion__mapa {
   background: #aad3df;
 }
-.mapa-ubicacion__mapa--relieve.leaflet-container {
+.mapa-ubicacion--relieve .mapa-ubicacion__mapa {
   background: #97d2e3;
 }
 

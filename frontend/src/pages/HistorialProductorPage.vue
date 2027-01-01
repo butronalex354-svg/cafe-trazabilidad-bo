@@ -7,7 +7,7 @@
 
     <div v-if="!cargando && historial.length === 0" class="caja-tema rounded-borders q-pa-xl text-center">
       <q-icon name="history" size="48px" color="brown-6" class="q-mb-sm" />
-      <div class="text-subtitle1 text-brown-9">Todavía no tenés verificaciones resueltas</div>
+      <div class="text-subtitle1 text-brown-9">Todavía no tienes verificaciones resueltas</div>
       <div class="text-caption text-grey-7">Cuando el Verificador resuelva una solicitud tuya, va a aparecer acá.</div>
     </div>
 
@@ -20,7 +20,7 @@
           <q-item-label>{{ h.cosecha?.codigo_trazabilidad }} · {{ h.cosecha?.variedad_cafe }}</q-item-label>
           <q-item-label caption>Verificado por: {{ h.verificador?.nombre }}</q-item-label>
           <q-item-label caption>{{ formatearFecha(h.fecha_resolucion) }}</q-item-label>
-          <q-item-label v-if="h.observaciones" caption class="text-negative">{{ h.observaciones }}</q-item-label>
+          <q-item-label v-if="h.observaciones" caption :class="h.estado === 'verificado' ? 'text-positive' : 'text-negative'">{{ h.observaciones }}</q-item-label>
         </q-item-section>
         <q-item-section side>
           <q-badge :color="colorEstado(h.estado)" :label="etiquetaEstado(h.estado)" />

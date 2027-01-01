@@ -255,13 +255,12 @@ function ir (item) {
 }
 
 .pestana__texto {
-  max-width: 100%;
-  overflow: hidden;
+  /* "Producción" mide un par de px más que su pestaña en un celular de 360: se
+     deja asomar (las de al lado son cortas) en vez de cortarla con "…" */
   font-size: clamp(0.62rem, 2.75vw, 0.72rem);
   font-weight: 600;
   letter-spacing: -0.01em;
   white-space: nowrap;
-  text-overflow: ellipsis;
   transition: color 200ms ease;
 }
 

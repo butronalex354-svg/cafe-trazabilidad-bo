@@ -277,6 +277,7 @@
 </template>
 
 <script setup>
+import { marcarInicioGoogle } from '@/utils/inicioGoogle'
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
@@ -497,6 +498,7 @@ function paisParaGuardar (valor) {
 }
 
 function conGoogle () {
+  marcarInicioGoogle()
   window.location.href = `${BACKEND_URL}/api/auth/google/redirect?tipo=comprador`
 }
 

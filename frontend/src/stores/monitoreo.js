@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { api } from '@/boot/axios'
 import { enSilencio } from '@/utils/enVivo'
+import { turno } from '@/utils/turno'
 
 // Módulo 2 - Monitoreo (RF04-05): clima por parcela y observaciones del cultivo.
 export const useMonitoreoStore = defineStore('monitoreo', {
@@ -15,38 +16,41 @@ export const useMonitoreoStore = defineStore('monitoreo', {
 
   actions: {
     async cargarClima (parcelaId) {
+      const vigente = turno('monitoreo.cargarClima')
       if (!enSilencio()) this.cargandoClima = true
       this.clima = null
       try {
         const { data } = await api.get(`/parcelas/${parcelaId}/clima`)
-        this.clima = data
+        if (vigente()) this.clima = data
         return data
       } finally {
-        this.cargandoClima = false
+        if (vigente()) this.cargandoClima = false
       }
     },
 
     // Recomendaciones de manejo del cultivo: combina suelo, clima y el
     // ultimo diagnostico de IA de la parcela (ver RecomendacionController).
     async cargarRecomendaciones (parcelaId) {
+      const vigente = turno('monitoreo.cargarRecomendaciones')
       if (!enSilencio()) this.cargandoRecomendaciones = true
       this.recomendaciones = []
       try {
         const { data } = await api.get(`/parcelas/${parcelaId}/recomendaciones`)
-        this.recomendaciones = data.recomendaciones
+        if (vigente()) this.recomendaciones = data.recomendaciones
         return data
       } finally {
-        this.cargandoRecomendaciones = false
+        if (vigente()) this.cargandoRecomendaciones = false
       }
     },
 
     async cargarObservaciones (parcelaId = null) {
+      const vigente = turno('monitoreo.cargarObservaciones')
       if (!enSilencio()) this.cargandoObservaciones = true
       try {
         const { data } = await api.get('/observaciones', { params: parcelaId ? { parcela_id: parcelaId } : {} })
-        this.observaciones = data
+        if (vigente()) this.observaciones = data
       } finally {
-        this.cargandoObservaciones = false
+        if (vigente()) this.cargandoObservaciones = false
       }
     },
 
@@ -75,7 +79,7 @@ export const useMonitoreoStore = defineStore('monitoreo', {
         headers: { 'Content-Type': 'multipart/form-data' }
       })
       const indice = this.observaciones.findIndex(o => o.id === id)
-      if (indice !== -1) this.observaciones[indice] = data
+      if (indice !== -1) this.observaciones[indice] = { ...this.observaciones[indice], ...data }
       return data
     },
 

@@ -1,7 +1,7 @@
 <template>
   <q-page class="q-pa-md pagina-tema">
     <div class="text-h5 text-brown-9 q-mb-xs">Exportación</div>
-    <div class="text-caption text-grey-7 q-mb-md">Autorizá la exportación final de los lotes ya verificados, indicando a qué país va</div>
+    <div class="text-caption text-grey-7 q-mb-md">Autoriza la exportación final de los lotes ya verificados, indicando a qué país va</div>
 
     <q-inner-loading :showing="admin.cargando" />
 
@@ -446,7 +446,7 @@
               </q-chip>
             </template>
           </q-input>
-          <q-input v-model="formEnvio.nota" label="Nota (opcional)" type="textarea" rows="2" dense outlined bg-color="white" />
+          <q-input v-model="formEnvio.nota" label="Nota (opcional)" hint="La ve también quien escanee el QR" type="textarea" rows="2" dense outlined bg-color="white" />
           <div v-if="formEnvio.estado === 'entregado' && loteSeleccionado?.exportacion">
             <div class="text-caption text-grey-8 q-mb-xs">Foto de los sacos entregados (opcional, sirve de prueba)</div>
             <ElegirFotos v-model="fotosEnvio" :ya="misFotos(loteSeleccionado)" :ocupado="guardandoEnvio" />

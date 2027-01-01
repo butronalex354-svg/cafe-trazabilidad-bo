@@ -484,6 +484,9 @@ alCambiarDatos(() => comprador.cargarPedidos())
   font-weight: 700;
   color: #2e5e30;
 }
+html[data-tema='oscuro'] .oferta__precio {
+  color: #a5d6a7;
+}
 .oferta--vencida .oferta__precio {
   color: #616161;
   text-decoration: line-through;

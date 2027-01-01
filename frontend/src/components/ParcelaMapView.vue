@@ -178,6 +178,9 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
 }
+html[data-tema='oscuro'] .map-view-leyenda {
+  color: #cabfae;
+}
 .muestra {
   display: inline-block;
   width: 18px;
