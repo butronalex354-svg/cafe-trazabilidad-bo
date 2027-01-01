@@ -30,6 +30,11 @@ IMG_SIZE = (224, 224)
 CLASE_NO_RECONOCIDO = "no_es_cafe"
 UMBRAL_CONFIANZA_MINIMA = 50.0
 
+# Una foto "bomba" pesa poco pero se abre enorme y deja sin memoria al
+# servicio. Una foto de celular (12 a 50 megapixeles) entra de sobra.
+PIXELES_MAXIMOS = 60_000_000
+PESO_MAXIMO = 10 * 1024 * 1024
+
 app = FastAPI(title="Servicio de IA - Cafe Trazabilidad Bolivia")
 
 modelo = None
@@ -63,9 +68,14 @@ async def diagnosticar(foto: UploadFile = File(...)):
         raise HTTPException(status_code=503, detail="El modelo todavia no esta entrenado/cargado.")
 
     try:
-        contenido = await foto.read()
-        imagen = Image.open(io.BytesIO(contenido)).convert("RGB")
-        imagen = imagen.resize(IMG_SIZE)
+        contenido = await foto.read(PESO_MAXIMO + 1)
+        if len(contenido) > PESO_MAXIMO:
+            raise ValueError("foto demasiado pesada")
+        imagen = Image.open(io.BytesIO(contenido))
+        # El tamano se sabe antes de abrirla del todo
+        if imagen.width * imagen.height > PIXELES_MAXIMOS:
+            raise ValueError("foto demasiado grande")
+        imagen = imagen.convert("RGB").resize(IMG_SIZE)
         arreglo = keras.utils.img_to_array(imagen)
         arreglo = np.expand_dims(arreglo, axis=0)
         # OJO: no se aplica preprocess_input aqui — el modelo ya lo tiene
