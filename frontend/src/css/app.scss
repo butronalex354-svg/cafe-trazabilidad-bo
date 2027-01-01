@@ -252,7 +252,8 @@ html[data-tema="oscuro"] {
 // De dia, el gris, el verde y el naranja de Quasar casi no se leen sobre el
 // fondo dorado: van un poco mas oscuros.
 html:not([data-tema="oscuro"]) {
-  .text-grey-6, .text-grey-7 {
+  // (el ingreso y el registro siempre son oscuros)
+  .text-grey-6:not(.login-wrapper *), .text-grey-7:not(.login-wrapper *) {
     color: #6b5c4c !important;
   }
   .text-green-7, .text-green-8, .text-positive {
@@ -474,6 +475,16 @@ html, body, #q-app, .q-layout {
     > .q-item__section--side:not(.q-item__section--avatar) {
       margin-left: auto;
     }
+  }
+}
+
+// Un boton de ancho completo dentro de un formulario quedaba corrido a la
+// izquierda de las casillas (Quasar le quita el margen que llevan las demas).
+@each $talla, $margen in ('xs', 4px), ('sm', 8px), ('md', 16px), ('lg', 24px) {
+  .q-gutter-#{$talla} > .full-width,
+  .q-gutter-x-#{$talla} > .full-width {
+    width: calc(100% - #{$margen}) !important;
+    margin-left: $margen !important;
   }
 }
 

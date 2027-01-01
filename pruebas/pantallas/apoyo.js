@@ -158,6 +158,13 @@ export async function fallasDe (page, { ingles = false } = {}) {
         if (pisado) mal.push(`«${lado.innerText.trim().slice(0, 40)}» tapa el texto de al lado`)
       }
     }
+    // Un botón de ancho completo corrido respecto a las casillas de su formulario
+    for (const e of document.querySelectorAll('.q-form > .full-width')) {
+      const casilla = e.parentElement.querySelector(':scope > .q-field, :scope > * > .q-field')
+      if (!casilla || !e.checkVisibility() || !casilla.checkVisibility()) continue
+      const [b, c] = [e.getBoundingClientRect(), casilla.getBoundingClientRect()]
+      if (Math.abs(b.left - c.left) > 2) mal.push(`«${e.innerText.trim().slice(0, 40)}» no está alineado con las casillas`)
+    }
     // El texto de una etiqueta o de un botón que se sale de su borde
     for (const e of document.querySelectorAll('.q-chip, .q-badge, .q-btn')) {
       if (!e.checkVisibility() || !e.innerText.trim()) continue
