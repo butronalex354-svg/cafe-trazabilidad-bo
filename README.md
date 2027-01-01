@@ -63,7 +63,7 @@ Cada rol solo puede usar sus propias rutas de la API (guardia central `rol:` en 
 | Clima | API Open-Meteo |
 | Base de datos | MySQL / MariaDB (XAMPP), phpMyAdmin |
 | Contacto | WhatsApp Click to Chat (enlace `wa.me/<número>` en la página pública del lote) |
-| Pruebas y calidad | PHPUnit (pruebas automatizadas del backend), Laravel Pint, Postman |
+| Pruebas y calidad | PHPUnit (pruebas del backend y de seguridad), Playwright (pruebas de pantallas con un navegador de verdad), Laravel Pint, Postman |
 | Documentación y gestión | Git + GitHub, Swagger, Markdown, diagramas ER y de flujo, Trello / GitHub Projects (Scrum) |
 
 ---
@@ -128,6 +128,8 @@ php artisan test
 ```
 
 Son pruebas de funcionalidad (PHPUnit) sobre los módulos reales: autenticación y roles, producción, fechas, IA, verificación, exportación, auditoría, archivo, ajustes, notificaciones, etc. Usan la base `cafe_trazabilidad_test` y la crean desde cero con las migraciones.
+
+Las de **seguridad** (`backend/tests/Feature/Seguridad`) prueban cada ruta con cada rol, los datos de otras personas, los archivos falsos y las sesiones. Las de **pantallas** están en [pruebas/](pruebas/README.md): un navegador recorre todo el sistema, aprieta cada botón y sigue el café desde la parcela hasta la entrega. Todas corren solas en GitHub con cada cambio.
 
 ### Notas
 

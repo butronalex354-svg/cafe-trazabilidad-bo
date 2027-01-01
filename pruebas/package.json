@@ -1,0 +1,16 @@
+{
+  "name": "cafe-pruebas",
+  "private": true,
+  "type": "module",
+  "description": "Pruebas de pantallas: un navegador recorre el sistema como lo haría una persona. Ver README.md",
+  "scripts": {
+    "pantallas": "node preparar.mjs && playwright test",
+    "pantallas:rapido": "node preparar.mjs --sin-compilar && playwright test",
+    "funciones": "node --test \"funciones/*.test.mjs\"",
+    "reporte": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "serve": "14.2.4"
+  }
+}

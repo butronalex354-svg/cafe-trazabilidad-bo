@@ -1,5 +1,6 @@
 # Corre solo en GitHub cada vez que se sube un cambio (push) o se abre un
-# pull request: las pruebas del backend y la compilacion del frontend.
+# pull request: las pruebas del backend (con las de seguridad), las de las
+# cuentas de la pagina y las de las pantallas con un navegador de verdad.
 # Si todo pasa, GitHub muestra una marca verde junto al commit.
 name: Pruebas
 
@@ -51,7 +52,7 @@ jobs:
         run: php artisan test
 
   frontend:
-    name: Frontend (Quasar build)
+    name: Frontend (compilar y cuentas)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -70,3 +71,71 @@ jobs:
 
       - name: Compilar
         run: npx quasar build
+
+      - name: Probar las cuentas de la pagina
+        run: node --test "../pruebas/funciones/*.test.mjs"
+
+  pantallas:
+    name: Pantallas (${{ matrix.parte.nombre }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      # Si falla una parte, las otras igual terminan: se ve todo lo que esta mal
+      fail-fast: false
+      matrix:
+        parte:
+          - { nombre: recorrido, pruebas: --project=mirar }
+          - { nombre: botones de dia, pruebas: '--project=botones -g "de día"' }
+          - { nombre: botones de noche, pruebas: '--project=botones -g "de noche"' }
+          - { nombre: procesos, pruebas: --project=usar }
+    services:
+      mariadb:
+        image: mariadb:10.4
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, mbstring, openssl, fileinfo, curl, zip, gd
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            pruebas/package-lock.json
+
+      - name: Instalar dependencias
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress --working-dir=backend
+          npm ci --prefix frontend
+          npm ci --prefix pruebas
+
+      - name: Preparar la base y la pagina
+        working-directory: pruebas
+        run: node preparar.mjs
+
+      - name: Probar las pantallas
+        working-directory: pruebas
+        run: npx playwright test --no-deps ${{ matrix.parte.pruebas }}
+
+      # Fotos y paso a paso de lo que fallo
+      - name: Guardar el reporte
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pantallas-${{ matrix.parte.nombre }}
+          path: pruebas/playwright-report
+          retention-days: 7
