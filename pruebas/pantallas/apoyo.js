@@ -163,7 +163,8 @@ export async function fallasDe (page, { ingles = false } = {}) {
       const casilla = e.parentElement.querySelector(':scope > .q-field, :scope > * > .q-field')
       if (!casilla || !e.checkVisibility() || !casilla.checkVisibility()) continue
       const [b, c] = [e.getBoundingClientRect(), casilla.getBoundingClientRect()]
-      if (Math.abs(b.left - c.left) > 2) mal.push(`«${e.innerText.trim().slice(0, 40)}» no está alineado con las casillas`)
+      // (con el mouse encima, el botón crece un poquito a propósito)
+      if (Math.abs(b.left - c.left) > 6) mal.push(`«${e.innerText.trim().slice(0, 40)}» no está alineado con las casillas`)
     }
     // El texto de una etiqueta o de un botón que se sale de su borde
     for (const e of document.querySelectorAll('.q-chip, .q-badge, .q-btn')) {
